@@ -55,20 +55,20 @@
                     <control type="image">
                         <width>250</width>
                         <height>141</height>
-                        <texture>$INFO[Window.Property(landscape)]</texture>
+                        <texture background="true">$INFO[Window.Property(landscape)]</texture>
                         <aspectratio>scale</aspectratio>
                     </control>
                     <control type="image">
                         <width>250</width>
                         <height>141</height>
-                        <texture>$INFO[Window.Property(fanart)]</texture>
+                        <texture background="true">$INFO[Window.Property(fanart)]</texture>
                         <aspectratio>scale</aspectratio>
                         <visible>String.IsEmpty(Window.Property(landscape))</visible>
                     </control>
                     <control type="image">
                         <width>250</width>
                         <height>141</height>
-                        <texture>$INFO[Window.Property(thumb)]</texture>
+                        <texture background="true">$INFO[Window.Property(thumb)]</texture>
                         <aspectratio>scale</aspectratio>
                         <visible>String.IsEmpty(Window.Property(landscape)) + String.IsEmpty(Window.Property(fanart))</visible>
                     </control>

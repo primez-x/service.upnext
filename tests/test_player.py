@@ -135,13 +135,13 @@ def test_incidental_state_construction_preserves_live_playback():
 
 
 def test_explicit_reset_refreshes_settings_for_all_consumers(monkeypatch):
-    monkeypatch.setattr(state_module, 'get_setting_int', lambda setting: 0)
-    monkeypatch.setattr(state_module, 'get_setting_bool', lambda setting: False)
+    monkeypatch.setattr(state_module, 'get_setting_int', lambda setting, **_kwargs: 0)
+    monkeypatch.setattr(state_module, 'get_setting_bool', lambda setting, **_kwargs: False)
     state = State()
     state.track = True
     state.played_in_a_row = 4
-    monkeypatch.setattr(state_module, 'get_setting_int', lambda setting: 1)
-    monkeypatch.setattr(state_module, 'get_setting_bool', lambda setting: True)
+    monkeypatch.setattr(state_module, 'get_setting_int', lambda setting, **_kwargs: 1)
+    monkeypatch.setattr(state_module, 'get_setting_bool', lambda setting, **_kwargs: True)
     other = State()
     assert other.play_mode == 0
     state.reset()

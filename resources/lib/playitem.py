@@ -67,7 +67,8 @@ class PlayItem:
                 return None, None
             # Get the next episode from Kodi
             episode = self.api.handle_kodi_lookup_of_episode(
-                self.state.tv_show_id, current_file, self.state.include_watched, self.state.current_episode_id
+                self.state.tv_show_id, current_file, self.state.include_watched, self.state.current_episode_id,
+                current_season=getattr(self.state, 'current_season', None),
             )
             source = 'library'
 
@@ -100,6 +101,7 @@ class PlayItem:
                 show_season=item.get('season'),
             )
         self.state.current_episode_id = current_episode_id
+        self.state.current_season = item.get('season')
         if self.state.current_tv_show_id != self.state.tv_show_id:
             self.log('Change in TV show ID: last: %s / current: %s', 2, self.state.current_tv_show_id, self.state.tv_show_id)
             self.state.current_tv_show_id = self.state.tv_show_id

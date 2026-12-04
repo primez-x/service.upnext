@@ -16,10 +16,11 @@ class State:
 
     def reset(self):
         """Clear playback state and refresh playback settings."""
-        self.play_mode = get_setting_int('autoPlayMode')
-        self.include_watched = get_setting_bool('includeWatched')
+        self.play_mode = get_setting_int('autoPlayMode', cache=True)
+        self.include_watched = get_setting_bool('includeWatched', cache=True)
         self.current_tv_show_id = None
         self.current_episode_id = None
+        self.current_season = None
         self.tv_show_id = None
         self.played_in_a_row = 1
         self.last_file = None

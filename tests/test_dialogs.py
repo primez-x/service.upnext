@@ -48,9 +48,9 @@ def test_default_focus_matches_play_mode_in_every_shipped_layout(
         monkeypatch, module, dialog_class, layout, autoplay_focus, play_mode):
     controls = {int(control.attrib['id']) for control in
                 ElementTree.parse(SKINS / layout).iter('control') if 'id' in control.attrib}
-    monkeypatch.setattr(module, 'get_setting_int', lambda setting: play_mode, raising=False)
+    monkeypatch.setattr(module, 'get_setting_int', lambda setting, **_kwargs: play_mode, raising=False)
     if module is upnext:
-        monkeypatch.setattr(module, 'get_setting_bool', lambda setting: False)
+        monkeypatch.setattr(module, 'get_setting_bool', lambda setting, **_kwargs: False)
     page = dialog_with_controls(dialog_class, controls)
     page.onInit()
     assert page.focused == (3013 if play_mode == 1 else autoplay_focus)
@@ -63,9 +63,9 @@ def test_default_focus_matches_play_mode_in_every_shipped_layout(
 @pytest.mark.parametrize('play_mode', (0, 1))
 def test_missing_skin_controls_do_not_crash_or_focus_watch_now_in_ask_mode(
         monkeypatch, module, dialog_class, play_mode):
-    monkeypatch.setattr(module, 'get_setting_int', lambda setting: play_mode, raising=False)
+    monkeypatch.setattr(module, 'get_setting_int', lambda setting, **_kwargs: play_mode, raising=False)
     if hasattr(module, 'get_setting_bool'):
-        monkeypatch.setattr(module, 'get_setting_bool', lambda setting: True)
+        monkeypatch.setattr(module, 'get_setting_bool', lambda setting, **_kwargs: True)
     page = dialog_with_controls(dialog_class, {3012})
     page.onInit()
     if play_mode == 1:
@@ -93,7 +93,7 @@ def test_stop_closes_without_selecting_next(dialog_class):
 
 @pytest.mark.parametrize('dialog_class', (upnext.UpNext, stillwatching.StillWatching))
 def test_confirm_selects_next_and_close_cancels(monkeypatch, dialog_class):
-    monkeypatch.setattr(upnext, 'get_setting_bool', lambda setting: False)
+    monkeypatch.setattr(upnext, 'get_setting_bool', lambda setting, **_kwargs: False)
     page = dialog_with_controls(dialog_class, {3012, 3013})
     page.onClick(3012)
     assert page.closed
@@ -106,7 +106,7 @@ def test_confirm_selects_next_and_close_cancels(monkeypatch, dialog_class):
 
 def test_close_with_stop_setting_stops_the_player(monkeypatch):
     stops = []
-    monkeypatch.setattr(upnext, 'get_setting_bool', lambda setting: True)
+    monkeypatch.setattr(upnext, 'get_setting_bool', lambda setting, **_kwargs: True)
     monkeypatch.setattr(upnext, 'Player', lambda: SimpleNamespace(stop=lambda: stops.append(True)))
     page = dialog_with_controls(upnext.UpNext, {3012, 3013})
     page.onClick(3013)

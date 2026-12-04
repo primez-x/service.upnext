@@ -4,6 +4,10 @@
 
 from __future__ import absolute_import, division, unicode_literals
 
+import sys
+
+_PY2 = sys.version_info[0] == 2
+
 
 def to_unicode(text, encoding='utf-8', errors='strict'):
     """Force text to unicode"""
@@ -14,7 +18,6 @@ def to_unicode(text, encoding='utf-8', errors='strict'):
 
 def from_unicode(text, encoding='utf-8', errors='strict'):
     """Force unicode to text"""
-    import sys
-    if sys.version_info.major == 2 and isinstance(text, unicode):  # noqa: F821; pylint: disable=undefined-variable,useless-suppression
+    if _PY2 and isinstance(text, unicode):  # noqa: F821; pylint: disable=undefined-variable,useless-suppression
         return text.encode(encoding, errors)
     return text

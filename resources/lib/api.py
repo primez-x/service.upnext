@@ -19,11 +19,20 @@ class Api:  # pylint: disable=too-many-public-methods
         'audio': PLAYLIST_MUSIC   # 0
     }
 
-    def __init__(self):
+    def __init__(self, monitor=None):
         """Constructor for Api class"""
         self.__dict__ = self._shared_state
         self.data = {}
         self.encoding = 'base64'
+        if monitor is not None:
+            self.monitor = monitor
+        elif 'monitor' not in self._shared_state:
+            self.monitor = None
+
+    def _get_monitor(self):
+        if getattr(self, 'monitor', None) is None:
+            return Monitor()
+        return self.monitor
 
     def log(self, msg, level=2, *args):  # pylint: disable=keyword-arg-before-vararg
         """Log wrapper"""
@@ -214,9 +223,9 @@ class Api:  # pylint: disable=too-many-public-methods
             'playlistid': Api.get_playlistid(),
             # limits are zero indexed, position is one indexed
             'limits': {'start': position, 'end': position + 1},
-            'properties': ['art', 'dateadded', 'episode', 'file', 'firstaired', 'lastplayed',
-                           'playcount', 'plot', 'rating', 'resume', 'runtime', 'season',
-                           'showtitle', 'streamdetails', 'title', 'tvshowid', 'writer'],
+            'properties': ['art', 'episode', 'file', 'firstaired',
+                           'playcount', 'plot', 'rating', 'runtime', 'season',
+                           'showtitle', 'title', 'tvshowid'],
         })
 
         item = result.get('result', {}).get('items')
@@ -318,74 +327,135 @@ class Api:  # pylint: disable=too-many-public-methods
 
     def get_now_playing(self, max_tries=20):
         """Return Player.GetItem details for the active player, or {} if none becomes active"""
-        # The player can take a moment to become active, so poll a bounded
-        # number of times instead of busy-looping forever.
-        monitor = Monitor()
-        result = {}
-        for attempt in range(max_tries):
-            result = jsonrpc(method='Player.GetActivePlayers') or {}
-            self.log('Got active player', 2)
-            if result.get('result'):
-                break
-            if attempt < max_tries - 1 and monitor.waitForAbort(0.1):
+        from_cache = Api._playerid_cache is not None
+        playerid = Api._playerid_cache
+        if playerid is None:
+            # The player can take a moment to become active, so poll a bounded
+            # number of times instead of busy-looping forever.
+            monitor = self._get_monitor()
+            result = {}
+            for attempt in range(max_tries):
+                result = jsonrpc(method='Player.GetActivePlayers') or {}
+                self.log('Got active player', 2)
+                players = result.get('result')
+                if players:
+                    playerid = players[0].get('playerid')
+                    if playerid is not None:
+                        Api._playerid_cache = playerid
+                    break
+                if attempt < max_tries - 1 and monitor.waitForAbort(0.1):
+                    return {}
+
+            if playerid is None:
+                self.log('No active player found after %d tries', 1, max_tries)
                 return {}
-
-        if not result.get('result'):
-            self.log('No active player found after %d tries', 1, max_tries)
-            return {}
-
-        playerid = result.get('result')[0].get('playerid')
 
         # Get details of the playing media
         self.log('Getting details of now playing media', 2)
         result = jsonrpc(method='Player.GetItem', params={
             'playerid': playerid,
-            'properties': ['episode', 'genre', 'playcount', 'plotoutline', 'season', 'showtitle', 'tvshowid'],
+            'properties': ['episode', 'season', 'showtitle', 'tvshowid'],
         })
+        if from_cache and (not isinstance(result, dict) or 'error' in result):
+            Api._playerid_cache = None
+            return self.get_now_playing(max_tries=max_tries)
         self.log('Got details of now playing media', 2)
         return result
 
-    def handle_kodi_lookup_of_episode(self, tvshowid, current_file, include_watched, current_episode_id):
-        result = jsonrpc(method='VideoLibrary.GetEpisodes', params={
-            'tvshowid': tvshowid,
-            'properties': ['art', 'dateadded', 'episode', 'file', 'firstaired', 'lastplayed',
-                           'playcount', 'plot', 'rating', 'resume', 'runtime', 'season',
-                           'showtitle', 'streamdetails', 'title', 'tvshowid', 'writer'],
-            'sort': {'method': 'episode'},
-        })
+    def handle_kodi_lookup_of_episode(self, tvshowid, current_file, include_watched, current_episode_id, current_season=None):
+        season = None
+        if current_season is not None:
+            try:
+                season_num = int(current_season)
+            except (TypeError, ValueError):
+                season_num = -1
+            if season_num >= 0:
+                season = season_num
 
-        if not result.get('result'):
+        next_episode = None
+        if season is not None:
+            result = jsonrpc(method='VideoLibrary.GetEpisodes', params={
+                'tvshowid': tvshowid,
+                'season': season,
+                'properties': ['file', 'playcount'],
+                'sort': {'method': 'episode'},
+            })
+            if result.get('result'):
+                next_episode = self.find_next_episode(
+                    result, current_file, include_watched, current_episode_id
+                )
+
+        if next_episode is None:
+            result = jsonrpc(method='VideoLibrary.GetEpisodes', params={
+                'tvshowid': tvshowid,
+                'properties': ['file', 'playcount'],
+                'sort': {'method': 'episode'},
+            })
+            if not result.get('result'):
+                return None
+            next_episode = self.find_next_episode(
+                result, current_file, include_watched, current_episode_id
+            )
+
+        if not next_episode:
             return None
 
-        self.log('Got details of next up episode', 2)
+        episode_id = next_episode.get('episodeid')
+        if episode_id in (None, -1):
+            return None
 
-        # Find the next unwatched and the newest added episodes
-        return self.find_next_episode(result, current_file, include_watched, current_episode_id)
+        details = jsonrpc(method='VideoLibrary.GetEpisodeDetails', params={
+            'episodeid': episode_id,
+            'properties': [
+                'art', 'episode', 'firstaired', 'playcount', 'plot',
+                'rating', 'runtime', 'season', 'showtitle', 'title',
+            ],
+        })
+        episode_details = details.get('result', {}).get('episodedetails')
+        if not episode_details:
+            return None
+        if isinstance(episode_details, dict) and 'episodeid' not in episode_details:
+            episode_details['episodeid'] = episode_id
+
+        self.log('Got details of next up episode', 2)
+        return episode_details
 
     @staticmethod
     def showtitle_to_id(title):
-        result = jsonrpc(method='VideoLibrary.GetTVShows', id='libTvShows', params={'properties': ['title']})
+        if not title:
+            return -1
+        result = jsonrpc(
+            method='VideoLibrary.GetTVShows',
+            id='libTvShows',
+            params={
+                'properties': ['title'],
+                'filter': {'field': 'title', 'operator': 'is', 'value': title},
+                'limits': {'start': 0, 'end': 1},
+            },
+        )
 
         for tvshow in result.get('result', {}).get('tvshows', []):
-            if tvshow.get('label') == title:
-                return tvshow.get('tvshowid')
+            if tvshow.get('label') == title or tvshow.get('title') == title:
+                return tvshow.get('tvshowid', -1)
         return -1
 
     @staticmethod
     def get_episode_id(showid, show_season, show_episode):
         show_season = int(show_season)
         show_episode = int(show_episode)
-        result = jsonrpc(method='VideoLibrary.GetEpisodes', params={
+        params = {
             'properties': ['episode', 'season'],
             'tvshowid': int(showid),
-        })
+        }
+        if show_season >= 0:
+            params['season'] = show_season
+        result = jsonrpc(method='VideoLibrary.GetEpisodes', params=params)
 
-        episodeid = 0
         for episode in result.get('result', {}).get('episodes', []):
             if episode.get('episodeid') and episode.get('season') == show_season and episode.get('episode') == show_episode:
-                episodeid = episode.get('episodeid')
+                return episode.get('episodeid')
 
-        return episodeid
+        return 0
 
     def find_next_episode(self, result, current_file, include_watched, current_episode_id):
         found_match = False

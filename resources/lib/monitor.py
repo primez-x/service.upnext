@@ -13,21 +13,38 @@ from utils import clear_setting_cache, decode_json, get_property, get_setting_bo
 
 class UpNextMonitor(Monitor):
     """Service monitor for Kodi"""
+    _poll_delay = 1
+    _cached_file = None
+    _cached_total_time = None
+    _cached_external_checked = False
 
     def __init__(self):
         """Constructor for Monitor"""
+        Monitor.__init__(self)
+        self._poll_delay = 1
+        self._cached_file = None
+        self._cached_total_time = None
+        self._cached_external_checked = False
+        self.api = Api(monitor=self)
         # Use a single player instance: every xbmc.Player instance receives
         # (and handles) all player callbacks on the service thread
         self.player = UpNextPlayer()
-        self.api = Api()
-        self.playback_manager = PlaybackManager(player=self.player)
-        Monitor.__init__(self)
+        self.player.monitor = self
+        self.playback_manager = PlaybackManager(player=self.player, monitor=self)
+
+    def clear_playback_cache(self):
+        """Clear cached per-file playback invariants."""
+        self._cached_file = None
+        self._cached_total_time = None
+        self._cached_external_checked = False
+
+    def reset_poll_delay(self):
+        """Reset poll delay so seeks and speed changes are noticed promptly."""
+        self._poll_delay = 1
 
     def log(self, msg, level=1, *args):  # pylint: disable=keyword-arg-before-vararg
         """Log wrapper"""
         ulog(msg, *args, name=self.__class__.__name__, level=level)
-
-    _poll_delay = 1
 
     def run(self):
         """Main service loop"""
@@ -35,8 +52,8 @@ class UpNextMonitor(Monitor):
 
         while not self.abortRequested():
             # Check every second while idle or inside the notification
-            # window; _check_playback stretches this (up to 10s) while an
-            # episode is far from its notification time
+            # window; _check_playback stretches this (up to 2s) while an
+            # episode is far from the notification time
             if self.waitForAbort(self._poll_delay):
                 # Abort was requested while waiting. We should exit
                 break
@@ -46,8 +63,8 @@ class UpNextMonitor(Monitor):
                 self.player.check_video_due()
                 self._check_playback()
             except Exception:  # pylint: disable=broad-except
-                # Never let an unexpected error kill the service: log it,
-                # stop tracking the current playback and keep monitoring.
+                # Never let an unexpected error kill the service: log the
+                # traceback, stop tracking current playback, and keep monitoring.
                 self.log('Unexpected error in service loop:\n%s', 0, format_exc())
                 self._reset_after_error()
 
@@ -55,6 +72,8 @@ class UpNextMonitor(Monitor):
 
     def _reset_after_error(self):
         """Best-effort cleanup after an unexpected error in the service loop"""
+        self.clear_playback_cache()
+        self.reset_poll_delay()
         for cleanup in (self.player.disable_tracking,
                         self.playback_manager.demo.hide,
                         self.playback_manager.close_popup,
@@ -72,57 +91,72 @@ class UpNextMonitor(Monitor):
 
         if bool(get_property('PseudoTVRunning') == 'True'):
             self.player.disable_tracking()
+            self.clear_playback_cache()
             self.playback_manager.demo.hide()
             return
 
         if get_setting_bool('disableNextUp', cache=True):
             # Next Up is disabled
             self.player.disable_tracking()
+            self.clear_playback_cache()
             self.playback_manager.demo.hide()
             return
 
-        # Method isExternalPlayer() was added in Kodi v18 onward
-        if kodi_version_major() >= 18 and self.player.isExternalPlayer():
-            self.log('Up Next tracking stopped, external player detected', 2)
-            self.player.disable_tracking()
-            self.playback_manager.demo.hide()
-            return
+        if not self._cached_external_checked:
+            # Method isExternalPlayer() was added in Kodi v18 onward
+            if kodi_version_major() >= 18 and self.player.isExternalPlayer():
+                self.log('Up Next tracking stopped, external player detected', 2)
+                self.player.disable_tracking()
+                self.clear_playback_cache()
+                self.playback_manager.demo.hide()
+                return
+            self._cached_external_checked = True
 
         last_file = self.player.get_last_file()
-        try:
-            current_file = to_unicode(self.player.getPlayingFile())
-        except RuntimeError:
-            self.log('Up Next tracking stopped, failed player.getPlayingFile()', 2)
-            self.player.disable_tracking()
-            self.playback_manager.demo.hide()
-            return
+        current_file = self._cached_file
+        if current_file is None:
+            try:
+                current_file = to_unicode(self.player.getPlayingFile())
+            except RuntimeError:
+                self.log('Up Next tracking stopped, failed player.getPlayingFile()', 2)
+                self.player.disable_tracking()
+                self.clear_playback_cache()
+                self.playback_manager.demo.hide()
+                return
 
-        if (current_file.startswith((
-                'bluray://', 'dvd://', 'udf://', 'iso9660://', 'cdda://'))
-                or current_file.endswith((
-                    '.bdmv', '.iso', '.ifo'))):
-            self.log('Up Next tracking stopped, Blu-ray/DVD/CD playing', 2)
-            self.player.disable_tracking()
-            self.playback_manager.demo.hide()
-            return
+            if (current_file.startswith((
+                    'bluray://', 'dvd://', 'udf://', 'iso9660://', 'cdda://'))
+                    or current_file.endswith((
+                        '.bdmv', '.iso', '.ifo'))):
+                self.log('Up Next tracking stopped, Blu-ray/DVD/CD playing', 2)
+                self.player.disable_tracking()
+                self.clear_playback_cache()
+                self.playback_manager.demo.hide()
+                return
+            self._cached_file = current_file
 
         if last_file and last_file == current_file:
             # Already processed this playback before
             return
 
-        try:
-            total_time = self.player.getTotalTime()
-        except RuntimeError:
-            self.log('Up Next tracking stopped, failed player.getTotalTime()', 2)
-            self.player.disable_tracking()
-            self.playback_manager.demo.hide()
-            return
+        total_time = self._cached_total_time
+        if total_time is None:
+            try:
+                total_time = self.player.getTotalTime()
+            except RuntimeError:
+                self.log('Up Next tracking stopped, failed player.getTotalTime()', 2)
+                self.player.disable_tracking()
+                self.clear_playback_cache()
+                self.playback_manager.demo.hide()
+                return
 
-        if total_time == 0:
-            self.log('Up Next tracking stopped, no file is playing', 2)
-            self.player.disable_tracking()
-            self.playback_manager.demo.hide()
-            return
+            if total_time <= 0:
+                self.log('Up Next tracking stopped, no file is playing', 2)
+                self.player.disable_tracking()
+                self.clear_playback_cache()
+                self.playback_manager.demo.hide()
+                return
+            self._cached_total_time = total_time
 
         self.playback_manager.handle_demo(current_file, total_time)
 
@@ -131,16 +165,16 @@ class UpNextMonitor(Monitor):
         except RuntimeError:
             self.log('Up Next tracking stopped, failed player.getTime()', 2)
             self.player.disable_tracking()
+            self.clear_playback_cache()
             self.playback_manager.demo.hide()
             return
 
         notification_time = self.api.notification_time(total_time=total_time)
         if total_time - play_time > notification_time:
-            # Media hasn't reach notification time yet: nothing can happen
-            # until then, so poll again shortly before it (capped so seeks
-            # are still noticed within about 10 seconds)
+            # Media has not reached notification time yet: poll again shortly
+            # before notification time (capped at 2s so seeks are noticed promptly)
             remaining = total_time - play_time - notification_time
-            self._poll_delay = min(10, max(1, remaining))
+            self._poll_delay = min(2, max(1, remaining))
             return
 
         if is_repeat_one():
@@ -155,6 +189,7 @@ class UpNextMonitor(Monitor):
             return
         self.log('Up Next style autoplay succeeded', 2)
         self.player.disable_tracking()
+        self.clear_playback_cache()
 
     def onSettingsChanged(self):  # pylint: disable=invalid-name
         """Settings changed event handler, re-read the cached settings"""
@@ -172,5 +207,7 @@ class UpNextMonitor(Monitor):
 
         decoded_data.update(id='%s_play_action' % sender.replace('.SIGNAL', ''))
         self.api.addon_data_received(decoded_data, encoding=encoding)
+        self.clear_playback_cache()
+        self.reset_poll_delay()
         self.player.enable_tracking()
         self.player.reset_queue()

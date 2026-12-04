@@ -59,9 +59,20 @@ class RecordingApi:
         return self._notification_time
 
 
+class FastMonitor:
+    @staticmethod
+    def abortRequested():
+        return False
+
+    @staticmethod
+    def waitForAbort(timeout=None):
+        return False
+
+
 def manager_with_recorders(has_addon_data=False, notification_duration=None,
                            notification_time=120):
     manager = PlaybackManager.__new__(PlaybackManager)
+    manager.monitor = FastMonitor()
     manager.player = RecordingPlayer()
     manager.demo = type('Demo', (), {
         'show': lambda self: None, 'hide': lambda self: None,
@@ -79,8 +90,7 @@ def manager_with_recorders(has_addon_data=False, notification_duration=None,
     return manager
 
 
-def test_watched_queued_episode_starts_directly_after_end_of_stream(monkeypatch):
-    monkeypatch.setattr(playbackmanager, 'sleep', lambda milliseconds: None)
+def test_watched_queued_episode_starts_directly_after_end_of_stream():
     manager = manager_with_recorders(has_addon_data=True)
 
     manager._play_episode(
@@ -144,7 +154,8 @@ def test_provider_countdown_expiry_advances_queued_watched_episode():
 
 def test_launch_popup_treats_provider_countdown_expiry_as_explicit_advance(
         monkeypatch):
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 1)
+    monkeypatch.setattr(playbackmanager, 'get_setting_int',
+                        lambda setting, **_kwargs: 0 if setting == 'playedInARow' else 1)
     monkeypatch.setattr(playbackmanager, 'UpNext',
                         lambda *args, **kwargs: RecordingPage())
     monkeypatch.setattr(playbackmanager, 'StillWatching',
@@ -157,7 +168,7 @@ def test_launch_popup_treats_provider_countdown_expiry_as_explicit_advance(
     manager.state.track = True
     manager.state.play_mode = 0
     manager.show_popup_and_wait = (
-        lambda episode, next_page, still_page: (True, False, True, False)
+        lambda episode, next_page, still_page, queue_next=False: (True, False, True, False)
     )
     manager.extract_play_info = (
         lambda next_page, showing_next, showing_still, still_page:
@@ -182,7 +193,7 @@ def test_launch_popup_treats_provider_countdown_expiry_as_explicit_advance(
     assert captured == {
         'explicit_advance': True,
         'watched_episode': True,
-        'queued': True,
+        'queued': False,
     }
 
 
@@ -269,10 +280,9 @@ class RecordingPage:
 
 def test_provider_countdown_starts_at_popup_and_expires_after_ten_playback_seconds(
         monkeypatch):
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 0)
+    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: 0)
     monkeypatch.setattr(playbackmanager, 'set_property',
                         lambda key, value: None)
-    monkeypatch.setattr(playbackmanager, 'sleep', lambda milliseconds: None)
     manager = manager_with_recorders(notification_duration=10)
     manager.player = TimedPlayer([100, 100, 102, 109, 110])
     manager.state.played_in_a_row = 1
@@ -311,10 +321,12 @@ def test_provider_notification_duration_is_validated_and_capped():
 def test_watched_episode_handoff_bails_out_when_playback_was_stopped(
         monkeypatch):
     manager = manager_with_recorders(has_addon_data=True)
+    manager.player.playing = True
 
     def stopped_while_waiting(timeout):
         # onPlayBackStopped/onPlayBackError reset the shared State
         manager.state.playing_next = False
+        manager.player.playing = False
         return False
 
     monkeypatch.setattr(manager, '_wait_for_abort', stopped_while_waiting)
@@ -333,6 +345,7 @@ def test_watched_episode_handoff_bails_out_when_playback_was_stopped(
 
 def test_watched_episode_handoff_bails_out_on_abort(monkeypatch):
     manager = manager_with_recorders(has_addon_data=True)
+    manager.player.playing = True
     monkeypatch.setattr(manager, '_wait_for_abort', lambda timeout: True)
 
     manager._play_episode(
@@ -349,6 +362,8 @@ def test_watched_episode_handoff_bails_out_on_abort(monkeypatch):
 
 def test_get_now_playing_gives_up_when_no_player_becomes_active(monkeypatch):
     import api as api_module
+    Api._shared_state.clear()
+    Api.clear_caches()
     calls = []
 
     def no_active_player(**kwargs):
@@ -368,6 +383,8 @@ def test_get_now_playing_gives_up_when_no_player_becomes_active(monkeypatch):
 
 def test_get_now_playing_stops_polling_on_abort(monkeypatch):
     import api as api_module
+    Api._shared_state.clear()
+    Api.clear_caches()
     calls = []
 
     def no_active_player(**kwargs):
@@ -470,12 +487,11 @@ class SeekablePlayer(TimedPlayer):
 
 def test_seeking_back_out_of_notification_window_closes_popup(monkeypatch):
     properties = {'service.upnext.dialog': None}
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 0)
+    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: 0)
     monkeypatch.setattr(playbackmanager, 'set_property',
                         lambda key, value: properties.update({key: value}))
     monkeypatch.setattr(playbackmanager, 'clear_property',
                         lambda key: properties.update({key: None}))
-    monkeypatch.setattr(playbackmanager, 'sleep', lambda milliseconds: None)
     manager = manager_with_recorders(notification_time=30)
     # Popup shown 30s before the end, the user rewinds 50s after one second
     manager.player = TimedPlayer([170, 171, 121, 121])
@@ -498,9 +514,8 @@ def test_seeking_back_out_of_notification_window_closes_popup(monkeypatch):
 
 
 def test_small_position_jitter_keeps_popup_open(monkeypatch):
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 0)
+    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: 0)
     monkeypatch.setattr(playbackmanager, 'set_property', lambda key, value: None)
-    monkeypatch.setattr(playbackmanager, 'sleep', lambda milliseconds: None)
     manager = manager_with_recorders(notification_time=30)
     # Popup shown slightly late, small backwards jumps stay within the grace
     manager.player = TimedPlayer([171, 168, 166, 199.5])
@@ -515,8 +530,9 @@ def test_small_position_jitter_keeps_popup_open(monkeypatch):
 
 
 def test_seek_back_rearms_up_next_without_advancing(monkeypatch):
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 1)
-    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting: False)
+    monkeypatch.setattr(playbackmanager, 'get_setting_int',
+                        lambda setting, **_kwargs: 0 if setting in ('autoPlayMode', 'playedInARow') else 1)
+    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting, **_kwargs: False)
     monkeypatch.setattr(playbackmanager, 'UpNext',
                         lambda *args, **kwargs: RecordingPage())
     monkeypatch.setattr(playbackmanager, 'StillWatching',
@@ -534,14 +550,18 @@ def test_seek_back_rearms_up_next_without_advancing(monkeypatch):
     manager.state.current_episode_id = 1
     manager.state.track = True
     manager.state.last_file = 'current.mkv'
-    manager.show_popup_and_wait = (
-        lambda episode, next_page, still_page: (False, False, False, True)
-    )
+
+    def show_and_seek_back(episode, next_page, still_page, queue_next=False):
+        if queue_next:
+            manager.state.queued = manager.api.queue_next_item(episode)
+        return (False, False, False, True)
+
+    manager.show_popup_and_wait = show_and_seek_back
     manager.extract_play_info = None  # Must not be called
 
     assert manager.launch_up_next() is True
     assert manager.rearm is True
-    # Queued next episode is removed again, it is queued when shown again
+    # Queued next episode is removed again, queued again when shown next time
     assert manager.api.queue_calls == 1
     assert manager.api.dequeue_calls == 1
     assert manager.state.queued is False
@@ -552,9 +572,15 @@ def test_seek_back_rearms_up_next_without_advancing(monkeypatch):
     assert events == []
 
 
-def _manager_for_launch(monkeypatch, popup_result, on_popup=None):
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 1)
-    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting: False)
+def _manager_for_launch(monkeypatch, popup_result, on_popup=None, play_mode=1):
+    monkeypatch.setattr(
+        playbackmanager, 'get_setting_int',
+        lambda setting, **_kwargs: (
+            play_mode if setting == 'autoPlayMode'
+            else (0 if setting == 'playedInARow' else 1)
+        ),
+    )
+    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting, **_kwargs: False)
     monkeypatch.setattr(playbackmanager, 'UpNext', lambda *args, **kwargs: RecordingPage())
     monkeypatch.setattr(playbackmanager, 'StillWatching', lambda *args, **kwargs: RecordingPage())
     monkeypatch.setattr(playbackmanager, 'event', lambda *args, **kwargs: None)
@@ -582,8 +608,10 @@ def _manager_for_launch(monkeypatch, popup_result, on_popup=None):
     manager.state.pause = False
     manager.state.played_in_a_row = 1
 
-    def show(episode, next_page, still_page):
+    def show(episode, next_page, still_page, queue_next=False):
         assert manager.state.popup_active is True
+        if queue_next:
+            manager.state.queued = manager.api.queue_next_item(episode)
         if on_popup:
             on_popup(manager)
         return popup_result
@@ -608,9 +636,8 @@ def test_abort_during_popup_plays_nothing(monkeypatch):
         def abortRequested(self):
             return True
 
-    monkeypatch.setattr(playbackmanager, 'Monitor', AbortingMonitor)
-    manager = _manager_for_launch(monkeypatch, (True, False, False, False))
-    manager.state.queued = True
+    manager = _manager_for_launch(monkeypatch, (True, False, False, False), play_mode=0)
+    manager.monitor = AbortingMonitor()
 
     assert manager.launch_up_next() is False
     assert manager.state.playing_next is False
@@ -649,8 +676,8 @@ def test_monitor_keeps_tracking_when_up_next_rearms(monkeypatch):
 
 def test_launch_up_next_reads_play_settings_fresh(monkeypatch):
     settings = {'autoPlayMode': 1, 'includeWatched': True, 'enablePlaylist': False}
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: settings[setting])
-    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting: settings[setting])
+    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: settings[setting])
+    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting, **_kwargs: settings[setting])
     manager = manager_with_recorders()
     manager.state.play_mode = 0
     manager.state.include_watched = False
@@ -664,8 +691,8 @@ def test_launch_up_next_reads_play_settings_fresh(monkeypatch):
 
 
 def test_launch_up_next_does_not_restore_a_cancelled_handoff(monkeypatch):
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 0)
-    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting: False)
+    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: 0)
+    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting, **_kwargs: False)
     manager = manager_with_recorders()
     manager.api.reset_addon_data = lambda: None
     manager.play_item = type('PI', (object,), {
@@ -686,12 +713,11 @@ def test_launch_up_next_does_not_restore_a_cancelled_handoff(monkeypatch):
 
 def test_popup_is_closed_when_waiting_fails(monkeypatch):
     properties = {}
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 0)
+    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: 0)
     monkeypatch.setattr(playbackmanager, 'set_property',
                         lambda key, value: properties.update({key: value}))
     monkeypatch.setattr(playbackmanager, 'clear_property',
                         lambda key: properties.update({key: None}))
-    monkeypatch.setattr(playbackmanager, 'sleep', lambda milliseconds: None)
     manager = manager_with_recorders()
     manager.player = TimedPlayer([170, 171])
     manager.state.played_in_a_row = 1
@@ -774,7 +800,7 @@ def _check_playback_with_repeat(monkeypatch, mode):
     monkeypatch.setattr(monitor_module, 'get_property', lambda key: '')
     shown = []
     manager = _manager_for_launch(monkeypatch, (True, False, False, False),
-                                  lambda manager: shown.append(True))
+                                  lambda manager: shown.append(True), play_mode=0)
     service = monitor_module.UpNextMonitor.__new__(monitor_module.UpNextMonitor)
     calls = []
     service.player = type('P', (object,), {
@@ -842,52 +868,47 @@ class CancellingPage(RecordingPage):
 
 
 def _paused_popup_manager(monkeypatch, monitor):
-    sleeps = []
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 0)
+    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: 0)
     monkeypatch.setattr(playbackmanager, 'set_property', lambda key, value: None)
-    monkeypatch.setattr(playbackmanager, 'sleep', sleeps.append)
-    monkeypatch.setattr(playbackmanager, 'Monitor', lambda: monitor)
     manager = manager_with_recorders(notification_time=30)
+    manager.monitor = monitor
     manager.player = TimedPlayer([171])
     manager.state.played_in_a_row = 1
     manager.state.pause = True
-    return manager, sleeps
+    return manager
 
 
 def test_paused_popup_polls_slowly_and_exits_when_closed(monkeypatch):
     monitor = PausedPopupMonitor()
-    manager, sleeps = _paused_popup_manager(monkeypatch, monitor)
+    manager = _paused_popup_manager(monkeypatch, monitor)
     next_up_page = CancellingPage(cancel_after=3)
 
     result = manager.show_popup_and_wait({}, next_up_page, RecordingPage())
 
     assert result == (True, False, False, False)
-    assert monitor.timeouts == [0.5, 0.5, 0.5]
-    assert sleeps == []
+    assert monitor.timeouts == [0.1, 0.1, 0.1]
     assert next_up_page.remaining_updates == []
 
 
 def test_paused_popup_exits_on_abort(monkeypatch):
     monitor = PausedPopupMonitor(abort_after=2)
-    manager, sleeps = _paused_popup_manager(monkeypatch, monitor)
+    manager = _paused_popup_manager(monkeypatch, monitor)
 
     result = manager.show_popup_and_wait({}, RecordingPage(), RecordingPage())
 
     assert result == (True, False, False, False)
-    assert monitor.timeouts == [0.5, 0.5]
-    assert sleeps == []
+    assert monitor.timeouts == [0.1, 0.1]
 
 
 def test_playing_popup_keeps_fast_polling(monkeypatch):
     monitor = PausedPopupMonitor()
-    manager, sleeps = _paused_popup_manager(monkeypatch, monitor)
+    manager = _paused_popup_manager(monkeypatch, monitor)
     manager.state.pause = False
     manager.player = TimedPlayer([171, 172, 199.5])
 
     manager.show_popup_and_wait({}, RecordingPage(), RecordingPage())
 
-    assert sleeps == [100, 100]
-    assert monitor.timeouts == []
+    assert monitor.timeouts == [0.1, 0.1]
 
 
 @pytest.mark.parametrize('mode,cancel,watch_now,still_confirm,show_still,expired,track,expected_count,plays', [
@@ -909,11 +930,14 @@ def test_binge_count_changes_only_for_next_episode_path(
     next_page.is_watch_now = lambda: watch_now
     still_page.is_cancel = lambda: cancel
     still_page.is_still_watching = lambda: still_confirm
-    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting: 1)
-    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting: False)
+    monkeypatch.setattr(
+        playbackmanager, 'get_setting_int',
+        lambda setting, **_kwargs: (2 if show_still else 0) if setting == 'playedInARow' else 1,
+    )
+    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting, **_kwargs: False)
     monkeypatch.setattr(playbackmanager, 'event', lambda **kwargs: None)
-    monkeypatch.setattr(playbackmanager, 'UpNext', lambda *args: next_page)
-    monkeypatch.setattr(playbackmanager, 'StillWatching', lambda *args: still_page)
+    monkeypatch.setattr(playbackmanager, 'UpNext', lambda *args, **kwargs: next_page)
+    monkeypatch.setattr(playbackmanager, 'StillWatching', lambda *args, **kwargs: still_page)
     monkeypatch.setattr(playbackmanager, 'clear_property', lambda key: None)
     manager = manager_with_recorders()
     manager.state.include_watched = False
@@ -921,17 +945,31 @@ def test_binge_count_changes_only_for_next_episode_path(
     manager.state.track = track
     manager.state.play_mode = mode
     manager.state.played_in_a_row = 2
-    manager.show_popup_and_wait = lambda *args: (not show_still, show_still, expired, False)
-    result = manager.launch_popup({'episodeid': 2, 'playcount': 0})
+
+    def fake_show(episode, _next_page, _still_page, queue_next=False):
+        if queue_next:
+            manager.state.queued = manager.api.queue_next_item(episode)
+        return (not show_still, show_still, expired, False)
+
+    manager.show_popup_and_wait = fake_show
+    episode = {'episodeid': 2, 'playcount': 0}
+    result = manager.launch_popup(episode)
     assert result[0] is plays
     assert manager.state.played_in_a_row == expected_count
-    assert manager.player.playnext_calls == (1 if watch_now or still_confirm else 0)
+    if plays and (mode == 1 or show_still):
+        # Ask mode and Still Watching skip queueing and play directly on confirm
+        assert manager.api.queue_calls == 0
+        assert manager.player.playnext_calls == 0
+        assert manager.api.kodi_items_played == [episode]
+    else:
+        assert manager.player.playnext_calls == (1 if (plays and watch_now) else 0)
+        assert manager.api.kodi_items_played == []
 
 
 def test_demo_seek_runs_once_per_file_and_clamps_short_files(monkeypatch):
     from types import SimpleNamespace
     from state import State
-    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting: True)
+    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting, **_kwargs: True)
     monkeypatch.setattr(State, '_shared_state', {})
     manager = manager_with_recorders()
     manager.state = State()
@@ -948,7 +986,7 @@ def test_demo_seek_runs_once_per_file_and_clamps_short_files(monkeypatch):
 def test_demo_seek_error_does_not_repeat_each_tick(monkeypatch):
     from types import SimpleNamespace
     from state import State
-    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting: True)
+    monkeypatch.setattr(playbackmanager, 'get_setting_bool', lambda setting, **_kwargs: True)
     monkeypatch.setattr(State, '_shared_state', {})
     manager = manager_with_recorders()
     manager.state = State()

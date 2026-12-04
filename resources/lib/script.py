@@ -3,13 +3,9 @@
 """This is the actual Up Next API script"""
 
 from __future__ import absolute_import, division, unicode_literals
-from datetime import datetime, timedelta
-from math import ceil
-from xbmc import Monitor
 from xbmcgui import WindowXMLDialog
-from statichelper import from_unicode
 from upnext import focus_default_control
-from utils import addon_path, get_setting_bool, get_setting_int, localize, localize_time
+from utils import get_setting_bool, get_setting_int, localize
 
 
 class TestPopup(WindowXMLDialog):
@@ -19,6 +15,7 @@ class TestPopup(WindowXMLDialog):
     current_progress_percent = 100.0
     progress_control = None
     pause = False
+    closed = False
 
     def onInit(self):  # pylint: disable=invalid-name
         self.set_info()
@@ -26,10 +23,10 @@ class TestPopup(WindowXMLDialog):
 
         try:
             self.getControl(3013).setLabel(localize(
-                30033 if get_setting_bool('stopAfterClose') else 30034))
+                30033 if get_setting_bool('stopAfterClose', cache=True) else 30034))
         except RuntimeError:  # A skin can omit the close control.
             pass
-        focus_default_control(self, get_setting_int('autoPlayMode'))
+        focus_default_control(self, get_setting_int('autoPlayMode', cache=True))
 
     def set_info(self):
         self.setProperty('clearart', 'https://fanart.tv/fanart/tv/121361/clearart/game-of-thrones-4fa1349588447.png')
@@ -62,10 +59,18 @@ class TestPopup(WindowXMLDialog):
     def update_progress_control(self, timeout, wait):
         if self.progress_control is None:
             return
+        from datetime import datetime, timedelta
+        from math import ceil
+        from statichelper import from_unicode
+        from utils import localize_time
         self.current_progress_percent -= 100 * wait / timeout
         self.progress_control.setPercent(self.current_progress_percent)  # pylint: disable=no-member,useless-suppression
         self.setProperty('remaining', from_unicode('%02d' % ceil((timeout / 1000) * (self.current_progress_percent / 100))))
         self.setProperty('endtime', from_unicode(localize_time(datetime.now() + timedelta(seconds=50 * 60))))
+
+    def close(self):
+        self.closed = True
+        WindowXMLDialog.close(self)
 
     def onFocus(self, controlId):  # pylint: disable=invalid-name
         pass
@@ -87,6 +92,8 @@ class TestPopup(WindowXMLDialog):
 
 
 def test_popup(window):
+    from xbmc import Monitor
+    from utils import addon_path
     popup = TestPopup(window, addon_path(), 'default', '1080i')
     popup.show()
     step = 0
@@ -94,12 +101,17 @@ def test_popup(window):
     wait_s = wait / 1000
     timeout = 10000
     monitor = Monitor()
-    while popup and step < timeout and not monitor.abortRequested():
-        if popup.pause:
-            continue
-        monitor.waitForAbort(wait_s)
-        popup.update_progress_control(timeout, wait)
-        step += wait
+    try:
+        while not popup.closed and step < timeout and not monitor.abortRequested():
+            if monitor.waitForAbort(wait_s):
+                break
+            if popup.pause:
+                continue
+            popup.update_progress_control(timeout, wait)
+            step += wait
+    finally:
+        if not popup.closed:
+            popup.close()
 
 
 def open_settings():

@@ -4,5 +4,10 @@
 
 from __future__ import absolute_import, division, unicode_literals
 from sys import argv
-from script import run
-run(argv)
+
+if len(argv) == 3 and argv[1] == 'test_window':
+    from script import run
+    run(argv)
+else:
+    from xbmcaddon import Addon
+    Addon().openSettings()
