@@ -17,18 +17,6 @@ def isolated_state(monkeypatch):
     monkeypatch.setattr(State, '_shared_state', {})
 
 
-class NoWaitMonitor:
-    @staticmethod
-    def waitForAbort(timeout=None):  # pylint: disable=invalid-name,unused-argument
-        return False
-
-
-def player_without_waiting():
-    player = UpNextPlayer()
-    player.monitor = NoWaitMonitor()
-    return player
-
-
 def start_next_file(player):
     """Send the callback Kodi sends when the next file has started playing"""
     # Kodi v18+ uses onAVStarted, older versions (and the test stubs) onPlayBackStarted
@@ -38,7 +26,7 @@ def start_next_file(player):
 
 
 def test_episode_check_runs_from_the_service_loop_not_the_callback():
-    player = player_without_waiting()
+    player = UpNextPlayer()
     player.state = State()
     player.state.track = False
 
@@ -52,7 +40,7 @@ def test_episode_check_runs_from_the_service_loop_not_the_callback():
 
 
 def test_new_file_clears_a_stale_pause():
-    player = player_without_waiting()
+    player = UpNextPlayer()
     player.state = State()
     player.state.pause = True
 
@@ -62,7 +50,7 @@ def test_new_file_clears_a_stale_pause():
 
 
 def test_end_of_file_during_popup_is_left_to_the_popup():
-    player = player_without_waiting()
+    player = UpNextPlayer()
     api = Api()
     player.state = State()
     player.state.track = True
@@ -79,7 +67,7 @@ def test_end_of_file_during_popup_is_left_to_the_popup():
 
 
 def test_playing_next_is_cleared_when_next_file_starts():
-    player = player_without_waiting()
+    player = UpNextPlayer()
     player.state = State()
     player.state.playing_next = True
 
@@ -90,7 +78,7 @@ def test_playing_next_is_cleared_when_next_file_starts():
 
 
 def test_handoff_keeps_state_until_next_file_starts():
-    player = player_without_waiting()
+    player = UpNextPlayer()
     player.state = State()
     player.state.played_in_a_row = 2
     player.state.playing_next = True
@@ -102,7 +90,7 @@ def test_handoff_keeps_state_until_next_file_starts():
 
 
 def test_series_finale_end_resets_state_after_handoff():
-    player = player_without_waiting()
+    player = UpNextPlayer()
     api = Api()
     player.state = State()
     # Episode handed off to the series finale
@@ -151,7 +139,7 @@ def test_explicit_reset_refreshes_settings_for_all_consumers(monkeypatch):
 
 
 def test_new_file_allows_demo_seek_again():
-    player = player_without_waiting()
+    player = UpNextPlayer()
     player.state.demo_file = 'same.mkv'
     start_next_file(player)
     assert player.state.demo_file is None

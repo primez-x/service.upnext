@@ -27,14 +27,12 @@ class UpNextPlayer(Player):
         Player.__init__(self)
 
     def _clear_monitor_cache(self):
-        clear_cache = getattr(self.monitor, 'clear_playback_cache', None)
-        if callable(clear_cache):
-            clear_cache()
+        if self.monitor is not None:
+            self.monitor.clear_playback_cache()
 
     def _reset_monitor_poll_delay(self):
-        reset_delay = getattr(self.monitor, 'reset_poll_delay', None)
-        if callable(reset_delay):
-            reset_delay()
+        if self.monitor is not None:
+            self.monitor.reset_poll_delay()
 
     def set_last_file(self, filename):
         self.state.last_file = filename

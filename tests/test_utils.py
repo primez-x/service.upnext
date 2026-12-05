@@ -16,7 +16,7 @@ class Unformattable:
 def test_log_settings_are_cached_and_suppressed_messages_not_formatted(monkeypatch):
     reads = []
     logged = []
-    monkeypatch.setattr(utils, 'get_setting_int', lambda key, default=None: reads.append(key) or 0)
+    monkeypatch.setattr(utils, 'get_setting_int', lambda key, default=None, cache=False: reads.append(key) or 0)
     monkeypatch.setattr(utils, 'get_global_setting', lambda key: reads.append(key) or False)
     monkeypatch.setattr(utils, 'set_property', lambda key, value: None)
     monkeypatch.setattr(utils, 'xlog', lambda msg, level: logged.append(msg))

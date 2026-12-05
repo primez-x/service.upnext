@@ -15,7 +15,6 @@ class UpNextMonitor(Monitor):
     """Service monitor for Kodi"""
     _poll_delay = 1
     _cached_file = None
-    _cached_total_time = None
     _cached_external_checked = False
 
     def __init__(self):
@@ -23,19 +22,16 @@ class UpNextMonitor(Monitor):
         Monitor.__init__(self)
         self._poll_delay = 1
         self._cached_file = None
-        self._cached_total_time = None
         self._cached_external_checked = False
         self.api = Api(monitor=self)
         # Use a single player instance: every xbmc.Player instance receives
         # (and handles) all player callbacks on the service thread
-        self.player = UpNextPlayer()
-        self.player.monitor = self
+        self.player = UpNextPlayer(monitor=self)
         self.playback_manager = PlaybackManager(player=self.player, monitor=self)
 
     def clear_playback_cache(self):
         """Clear cached per-file playback invariants."""
         self._cached_file = None
-        self._cached_total_time = None
         self._cached_external_checked = False
 
     def reset_poll_delay(self):
@@ -139,24 +135,23 @@ class UpNextMonitor(Monitor):
             # Already processed this playback before
             return
 
-        total_time = self._cached_total_time
-        if total_time is None:
-            try:
-                total_time = self.player.getTotalTime()
-            except RuntimeError:
-                self.log('Up Next tracking stopped, failed player.getTotalTime()', 2)
-                self.player.disable_tracking()
-                self.clear_playback_cache()
-                self.playback_manager.demo.hide()
-                return
+        # Not cached: the duration of a catch-up stream or an in-progress
+        # recording grows while it plays
+        try:
+            total_time = self.player.getTotalTime()
+        except RuntimeError:
+            self.log('Up Next tracking stopped, failed player.getTotalTime()', 2)
+            self.player.disable_tracking()
+            self.clear_playback_cache()
+            self.playback_manager.demo.hide()
+            return
 
-            if total_time <= 0:
-                self.log('Up Next tracking stopped, no file is playing', 2)
-                self.player.disable_tracking()
-                self.clear_playback_cache()
-                self.playback_manager.demo.hide()
-                return
-            self._cached_total_time = total_time
+        if total_time <= 0:
+            self.log('Up Next tracking stopped, no file is playing', 2)
+            self.player.disable_tracking()
+            self.clear_playback_cache()
+            self.playback_manager.demo.hide()
+            return
 
         self.playback_manager.handle_demo(current_file, total_time)
 

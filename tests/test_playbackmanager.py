@@ -343,6 +343,44 @@ def test_watched_episode_handoff_bails_out_when_playback_was_stopped(
     assert manager.api.kodi_items_played == []
 
 
+def test_watched_library_episode_waits_for_end_of_stream_teardown(monkeypatch):
+    # Kodi briefly reports no player while the ended stream tears down; a
+    # new playback opened in that moment can be closed by the teardown
+    manager = manager_with_recorders()
+    events = []
+    manager.player.isPlaying = lambda: events.append('isPlaying') or False
+    monkeypatch.setattr(manager, '_wait_for_abort', lambda timeout: events.append(timeout) or False)
+    manager.api.play_kodi_item = lambda episode: events.append('play')
+
+    manager._play_episode(
+        {'episodeid': 2, 'playcount': 1},
+        source=None,
+        queued=False,
+        explicit_advance=False,
+        watched_episode=True,
+    )
+
+    assert events == ['isPlaying', 0.25, 'isPlaying', 'play']
+
+
+def test_watched_library_episode_yields_to_playback_started_during_teardown(monkeypatch):
+    manager = manager_with_recorders()
+    playing = iter([False, True, True])
+    manager.player.isPlaying = lambda: next(playing)
+    manager.player.getPlayingFile = iter(['current.mkv', 'other.mkv']).__next__
+    monkeypatch.setattr(manager, '_wait_for_abort', lambda timeout: False)
+
+    manager._play_episode(
+        {'episodeid': 2, 'playcount': 1},
+        source=None,
+        queued=False,
+        explicit_advance=False,
+        watched_episode=True,
+    )
+
+    assert manager.api.kodi_items_played == []
+
+
 def test_watched_episode_handoff_bails_out_on_abort(monkeypatch):
     manager = manager_with_recorders(has_addon_data=True)
     manager.player.playing = True
@@ -513,6 +551,35 @@ def test_seeking_back_out_of_notification_window_closes_popup(monkeypatch):
     assert properties['service.upnext.dialog'] is None
 
 
+class GrowingPlayer(TimedPlayer):
+    """A stream whose duration grows while it plays (catch-up, recording)"""
+    def __init__(self, times, totals):
+        TimedPlayer.__init__(self, times)
+        self.totals = list(totals)
+
+    def getTotalTime(self):
+        if len(self.totals) > 1:
+            return self.totals.pop(0)
+        return self.totals[0]
+
+
+def test_popup_closes_when_stream_duration_grows(monkeypatch):
+    monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: 0)
+    monkeypatch.setattr(playbackmanager, 'set_property', lambda key, value: None)
+    monkeypatch.setattr(playbackmanager, 'clear_property', lambda key: None)
+    manager = manager_with_recorders(notification_time=30)
+    # Popup shown 30s before the reported end; the recording then grows to 400s
+    manager.player = GrowingPlayer([170, 171, 172, 200], [200, 200, 400])
+    manager.state.played_in_a_row = 1
+    manager.state.pause = False
+    next_up_page = RecordingPage()
+
+    result = manager.show_popup_and_wait({}, next_up_page, None)
+
+    assert result == (False, False, False, True)
+    assert next_up_page.closed is True
+
+
 def test_small_position_jitter_keeps_popup_open(monkeypatch):
     monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: 0)
     monkeypatch.setattr(playbackmanager, 'set_property', lambda key, value: None)
@@ -674,6 +741,44 @@ def test_monitor_keeps_tracking_when_up_next_rearms(monkeypatch):
     assert calls == [('last_file', 'current.mkv'), 'launch']
 
 
+def test_monitor_follows_growing_stream_duration(monkeypatch):
+    import monitor as monitor_module
+
+    monkeypatch.setattr(monitor_module, 'get_property', lambda key: '')
+    monkeypatch.setattr(monitor_module, 'get_setting_bool', lambda *args, **kwargs: False)
+    monkeypatch.setattr(monitor_module, 'is_repeat_one', lambda: False)
+    service = monitor_module.UpNextMonitor.__new__(monitor_module.UpNextMonitor)
+    service.clear_playback_cache()
+    playback = {'time': 0, 'total': 600}
+    calls = []
+    service.player = type('P', (object,), {
+        'is_tracking': lambda self: True,
+        'isExternalPlayer': lambda self: False,
+        'get_last_file': lambda self: None,
+        'set_last_file': lambda self, filename: None,
+        'getPlayingFile': lambda self: 'plugin://live/episode',
+        'getTotalTime': lambda self: playback['total'],
+        'getTime': lambda self: playback['time'],
+        'disable_tracking': lambda self: calls.append('disable'),
+    })()
+    service.api = type('A', (object,), {
+        'notification_time': lambda self, total_time=None: 60,
+    })()
+    service.playback_manager = type('M', (object,), {
+        'launch_up_next': lambda self: calls.append('launch') or True,
+        'handle_demo': lambda self, current_file, total_time: None,
+    })()
+
+    service._check_playback()
+    # The in-progress recording grows from 600s to 1800s
+    playback['total'] = 1800
+    for play_time in range(100, 700, 2):
+        playback['time'] = play_time
+        service._check_playback()
+
+    assert calls == []
+
+
 def test_launch_up_next_reads_play_settings_fresh(monkeypatch):
     settings = {'autoPlayMode': 1, 'includeWatched': True, 'enablePlaylist': False}
     monkeypatch.setattr(playbackmanager, 'get_setting_int', lambda setting, **_kwargs: settings[setting])
@@ -768,9 +873,9 @@ def test_service_uses_a_single_player_instance(monkeypatch):
     instances = []
     player_init = player_module.UpNextPlayer.__init__
 
-    def counting_init(self):
+    def counting_init(self, monitor=None):
         instances.append(self)
-        player_init(self)
+        player_init(self, monitor=monitor)
 
     monkeypatch.setattr(player_module.UpNextPlayer, '__init__', counting_init)
 
@@ -778,6 +883,7 @@ def test_service_uses_a_single_player_instance(monkeypatch):
 
     assert len(instances) == 1
     assert service.player is instances[0]
+    assert service.player.monitor is service
     assert service.playback_manager.player is service.player
     assert service.playback_manager.play_item.player is service.player
 

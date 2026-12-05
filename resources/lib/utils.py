@@ -263,17 +263,10 @@ def event(message, data=None, sender=None, encoding='base64'):
     })
 
 
-_DEFAULT_GET_SETTING_INT = get_setting_int
-
-
 def refresh_log_settings():
     """Read log settings cached for LOG_SETTINGS_TTL seconds"""
-    if get_setting_int is _DEFAULT_GET_SETTING_INT:
-        log_level = get_setting_int('logLevel', cache=True)
-    else:
-        log_level = get_setting_int('logLevel')
     _LOG_SETTINGS.update(
-        log_level=log_level,
+        log_level=get_setting_int('logLevel', cache=True),
         debug_logging=bool(get_global_setting('debug.showloginfo')),
         expires=_monotonic() + LOG_SETTINGS_TTL,
     )

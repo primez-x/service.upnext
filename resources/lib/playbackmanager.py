@@ -226,11 +226,11 @@ class PlaybackManager:
                 # Kodi drops queued watched items at end of stream. Wait until
                 # the current stream has fully closed before starting the next
                 # episode so EOF teardown cannot close the new playback.
-                self._play_watched_episode_after_end(episode, queued, source=source)
+                self._play_watched_episode_after_end(episode, queued)
         elif watched_episode and not explicit_advance:
             # Watched non-playlist episodes are not queued for native EOF autoplay.
             # Wait until the current stream closes before starting the next episode.
-            self._play_watched_episode_after_end(episode, queued, source=source)
+            self._play_watched_episode_after_end(episode, queued)
         elif self.api.has_addon_data():
             # Play add-on media
             self.api.play_addon_item()
@@ -238,7 +238,7 @@ class PlaybackManager:
             # Play local media
             self.api.play_kodi_item(episode)
 
-    def _play_watched_episode_after_end(self, episode, queued, source=None):
+    def _play_watched_episode_after_end(self, episode, queued):
         self.log('Waiting for watched episode end-of-stream handoff', 0)
         self.state.playing_next = True
         if queued:
@@ -251,14 +251,12 @@ class PlaybackManager:
 
         for _ in range(60):
             if not self.player.isPlaying():
-                if source == 'playlist':
-                    # Allow a native playlist transition to appear before taking
-                    # over; Kodi can briefly report no active player between files.
-                    if self._wait_for_abort(0.25):
-                        return
-                    if not self.player.isPlaying():
-                        break
-                else:
+                # Kodi can briefly report no active player between files. Let
+                # a native transition appear and the EOF teardown finish
+                # before taking over, or the teardown can close the new playback.
+                if self._wait_for_abort(0.25):
+                    return
+                if not self.player.isPlaying():
                     break
             try:
                 if current_file and self.player.getPlayingFile() != current_file:
@@ -381,8 +379,8 @@ class PlaybackManager:
                and not is_confirmed()):
             try:
                 play_time = self.player.getTime()
-                if total_time <= 0:
-                    total_time = self.player.getTotalTime()
+                # The duration of a catch-up stream or recording can grow
+                total_time = self.player.getTotalTime()
             except RuntimeError:
                 self.close_popup()
                 showing_next_up_page = False

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="service.upnext" name="Up Next" version="1.3.2" provider-name="im85288">
+<addon id="service.upnext" name="Up Next" version="1.3.3" provider-name="im85288">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
     </requires>
@@ -43,7 +43,11 @@ Muchos complementos existentes ya se integran con este servicio listo para usar.
 Een aantal bestaande add-ons ondersteunen Up Next out-of-the-box.</description>
         <platform>all</platform>
         <license>GPL-2.0-only</license>
-        <news>v1.3.2
+        <news>v1.3.3
+- Stop the popup from opening and closing again and again on catch-up streams and recordings that are still growing.
+- Wait until the finished episode has fully closed before starting a watched next episode, so the new episode is not stopped at once.
+
+v1.3.2
 - Speed up library next-episode lookups and trim unused JSON-RPC properties.
 - Cache settings, per-file playback state, and monitor instances across playback ticks.
 - Build only the active popup dialog, defer queueing until needed, and reduce popup loop and texture overhead.
@@ -63,18 +67,6 @@ v1.2.5
 
 v1.2.4
 - Keep playback URLs and private episode data out of debug logs.
-
-v1.2.3
-- Share runtime utilities and preserve unowned playlist items.
-
-
-v1.2.2 (2026-10-13)
-- The popup no longer fails when an add-on sends next-episode data without season, episode or artwork, and malformed add-on data or timings are ignored instead of breaking the service.
-- The countdown bar now follows the real time left instead of drifting when ticks run slow or you seek inside the window.
-- Less work every second: player and playlist lookups are cached per playback, and episodes are only polled closely near their notification time.
-
-v1.2.1 (2026-10-13)
-- The Up Next popup uses less CPU while playback is paused, and still reacts within half a second when you resume, close it or exit Kodi.
         </news>
         <assets>
             <icon>resources/media/icon.png</icon>
