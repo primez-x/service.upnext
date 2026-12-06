@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # GNU General Public License v2.0 (see COPYING or https://www.gnu.org/licenses/gpl-2.0.txt)
 
-from __future__ import absolute_import, division, unicode_literals
 from xbmc import PlayList
 from api import Api
 from player import UpNextPlayer
 from state import State
-from utils import log as ulog
+from utils import get_int, log as ulog
 
 
 class PlayItem:
@@ -15,17 +14,17 @@ class PlayItem:
     def __init__(self, player=None):
         self.__dict__ = self._shared_state
         self.api = Api()
-        # Share the service's player: every xbmc.Player instance receives all player callbacks
+        # Share the service's player: every xbmc.Player instance receives and handles every player callback
         self.player = player or UpNextPlayer()
         self.state = State()
 
-    def log(self, msg, level=2, *args):  # pylint: disable=keyword-arg-before-vararg
-        ulog(msg, *args, name=self.__class__.__name__, level=level)
+    def log(self, msg, level=2):
+        ulog(msg, name=self.__class__.__name__, level=level)
 
     def get_playlist_position(self):
         """Function to get current playlist playback position"""
 
-        playlist = PlayList(self.api.get_playlistid())
+        playlist = PlayList(self.api.get_playlistid(playlistid_cache=[None]))
         position = playlist.getposition()
         # A playlist with only one element has no next item and PlayList().getposition() starts counting from zero
         if playlist.size() > 1 and position < (playlist.size() - 1):
@@ -47,7 +46,7 @@ class PlayItem:
             current_episode = self.api.handle_addon_lookup_of_current_episode() or {}
             self.state.current_episode_id = current_episode.get('episodeid')
             if self.state.current_tv_show_id != current_episode.get('tvshowid'):
-                self.log('Change in TV show ID: last: %s / current: %s', 2, self.state.current_tv_show_id, current_episode.get('tvshowid'))
+                self.log('Change in TV show ID: last: %s / current: %s' % (self.state.current_tv_show_id, current_episode.get('tvshowid')), 2)
                 self.state.current_tv_show_id = current_episode.get('tvshowid')
                 self.state.played_in_a_row = 1
             source = 'addon' if not position else 'playlist'
@@ -63,19 +62,18 @@ class PlayItem:
             # Get the active player
             result = self.api.get_now_playing()
             if not self.handle_now_playing_result(result):
-                self.log('Could not determine the playing library episode', 1)
-                return None, None
+                self.log('Could not identify the playing episode in the library', 1)
+                return None, 'library'
             # Get the next episode from Kodi
             episode = self.api.handle_kodi_lookup_of_episode(
-                self.state.tv_show_id, current_file, self.state.include_watched, self.state.current_episode_id,
-                current_season=getattr(self.state, 'current_season', None),
+                self.state.tv_show_id, current_file, self.state.include_watched, self.state.current_episode_id
             )
             source = 'library'
 
         return episode, source
 
     def handle_now_playing_result(self, result):
-        """Update state from Player.GetItem result. Return True when a library episode is playing"""
+        """Store the playing episode's show and episode IDs. Returns False when it isn't a known library episode"""
         if not result or not result.get('result'):
             return False
 
@@ -83,27 +81,25 @@ class PlayItem:
         if item.get('type') != 'episode':
             return False
 
-        self.state.tv_show_id = item.get('tvshowid')
-        if int(self.state.tv_show_id) == -1:
+        self.state.tv_show_id = get_int(item, 'tvshowid')
+        if self.state.tv_show_id == -1:
             current_show_title = item.get('showtitle')
-            self.state.tv_show_id = self.api.showtitle_to_id(title=current_show_title)
-            self.log('Fetched missing tvshowid %s', 2, self.state.tv_show_id)
-            if int(self.state.tv_show_id) == -1:
+            self.state.tv_show_id = get_int(self.api.showtitle_to_id(title=current_show_title))
+            self.log('Fetched missing tvshowid %s' % self.state.tv_show_id, 2)
+            if self.state.tv_show_id == -1:
                 return False
 
-        # Player.GetItem names the library episode playing; only look it up by
-        # season and episode number when it does not
-        current_episode_id = item.get('id')
-        if not current_episode_id or int(current_episode_id) <= 0:
-            current_episode_id = self.api.get_episode_id(
-                showid=str(self.state.tv_show_id),
-                show_episode=item.get('episode'),
-                show_season=item.get('season'),
-            )
+        current_episode_number = item.get('episode')
+        current_season_id = item.get('season')
+        # Get current episodeid
+        current_episode_id = self.api.get_episode_id(
+            showid=str(self.state.tv_show_id),
+            show_episode=current_episode_number,
+            show_season=current_season_id,
+        )
         self.state.current_episode_id = current_episode_id
-        self.state.current_season = item.get('season')
         if self.state.current_tv_show_id != self.state.tv_show_id:
-            self.log('Change in TV show ID: last: %s / current: %s', 2, self.state.current_tv_show_id, self.state.tv_show_id)
+            self.log('Change in TV show ID: last: %s / current: %s' % (self.state.current_tv_show_id, self.state.tv_show_id), 2)
             self.state.current_tv_show_id = self.state.tv_show_id
             self.state.played_in_a_row = 1
         return True

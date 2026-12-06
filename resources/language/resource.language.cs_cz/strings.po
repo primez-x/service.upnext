@@ -94,13 +94,41 @@ msgctxt "#30049"
 msgid "Next Episode"
 msgstr "Další epizoda"
 
+msgctxt "#30050"
+msgid "Next episode in $INFO[Window.Property(credits_remaining)] s"
+msgstr "Další díl za $INFO[Window.Property(credits_remaining)] s"
+
+msgctxt "#30051"
+msgid "Back: keep watching"
+msgstr "Zpět: sledovat dál"
+
+msgctxt "#30052"
+msgid "Skip intro"
+msgstr "Přeskočit znělku"
+
+msgctxt "#30053"
+msgid "Skip recap"
+msgstr "Přeskočit shrnutí"
+
+msgctxt "#30054"
+msgid "Up next in [COLOR FFFF4081]$INFO[Window.Property(remaining_time)][/COLOR]"
+msgstr "Další za [COLOR FFFF4081]$INFO[Window.Property(remaining_time)][/COLOR]"
+
+msgctxt "#30055"
+msgid "Next episode in [COLOR FFFF4081]$INFO[Window.Property(remaining_time)][/COLOR]"
+msgstr "Další díl za [COLOR FFFF4081]$INFO[Window.Property(remaining_time)][/COLOR]"
+
+msgctxt "#30056"
+msgid "Continue watching in [COLOR FFFF4081]$INFO[Window.Property(remaining_time)][/COLOR]"
+msgstr "Pokračování za [COLOR FFFF4081]$INFO[Window.Property(remaining_time)][/COLOR]"
+
 msgctxt "#30060"
 msgid "[B]UP NEXT DEMO MODE ENABLED[/B]"
-msgstr ""
+msgstr "[B]UKÁZKOVÝ REŽIM UP NEXT JE ZAPNUTÝ[/B]"
 
 msgctxt "#30061"
 msgid "[I]Episodes automatically skip to end.[/I]"
-msgstr ""
+msgstr "[I]Epizody se automaticky přeskočí na konec.[/I]"
 
 
 ### SETTINGS
@@ -113,12 +141,20 @@ msgid "Features"
 msgstr "Funkce"
 
 msgctxt "#30503"
-msgid "Set the display mode for the notifications"
+msgid "Popup style"
 msgstr "Nastavit vzhled pro upozornění"
 
 msgctxt "#30505"
-msgid "Show a \"Stop\" button instead of a \"Close\" button"
+msgid "Show Stop instead of Close"
 msgstr "Zobrazit tlačítko \"Zastavení\" místo \"Zavření\""
+
+msgctxt "#30507"
+msgid "Use OK/Select for playback controls"
+msgstr "Tlačítkem OK otevřít ovládání přehrávání"
+
+msgctxt "#30508"
+msgid "Seek with the arrow keys"
+msgstr "Šipkami posouvat video; podržením OK vybrat tlačítka Up Next"
 
 msgctxt "#30600"
 msgid "Behaviour"
@@ -129,7 +165,7 @@ msgid "Features"
 msgstr "Funkce"
 
 msgctxt "#30603"
-msgid "Default action when nothing selected"
+msgid "When the countdown ends"
 msgstr "Výchozí akce pokud není nic vybráno"
 
 msgctxt "#30605"
@@ -137,20 +173,20 @@ msgid "Include already watched episodes"
 msgstr "Zahrnout i zhlédnuté epizody"
 
 msgctxt "#30607"
-msgid "Number of episodes before \"Still there?\" query"
+msgid "After this many episodes"
 msgstr "Počet epizod před zobrazením dotazu \"Stále sleduješ?\""
 
 msgctxt "#30609"
-msgid "Duration in seconds for notification to be shown"
+msgid "Countdown length"
 msgstr "Počet sekund zobrazení upozornění"
 
 msgctxt "#30611"
-msgid "Customize autoplay duration by episode length"
-msgstr "Upravit trvání automatického přehrávání podle délky epizod"
+msgid "Vary by episode length"
+msgstr "Přizpůsobit čas nabídky délce epizody"
 
 msgctxt "#30613"
 msgid "All episodes  [COLOR gray]any length[/COLOR]"
-msgstr "Všechny epizodyv  [COLOR gray]jakékoliv délce[/COLOR]"
+msgstr "Všechny epizody  [COLOR gray]jakékoliv délky[/COLOR]"
 
 msgctxt "#30615"
 msgid "Very short episodes  [COLOR gray]< 10 mins[/COLOR]"
@@ -171,6 +207,50 @@ msgstr "Dlouhé epizody  [COLOR gray]> 40 min[/COLOR]"
 msgctxt "#30623"
 msgid "Very long episodes  [COLOR gray]> 60 mins[/COLOR]"
 msgstr "Velmi dlouhé epizody  [COLOR gray]> 60 min[/COLOR]"
+
+msgctxt "#30625"
+msgid "Move on during the credits after"
+msgstr "Za kolik sekund přejít během titulků (0 = vypnuto)"
+
+msgctxt "#30627"
+msgid "Intros and recaps"
+msgstr "Znělky a shrnutí"
+
+msgctxt "#30629"
+msgid "Show a Skip button"
+msgstr "Zobrazit tlačítko přeskočení, pokud je doplněk označí"
+
+msgctxt "#30631"
+msgid "Skip intros automatically"
+msgstr "Automaticky přeskočit znělky"
+
+msgctxt "#30633"
+msgid "Skip recaps automatically"
+msgstr "Automaticky přeskočit shrnutí"
+
+msgctxt "#30635"
+msgid "After this many minutes"
+msgstr "Zeptat se, zda stále sleduji, po (minuty; 0 = vypnuto)"
+
+msgctxt "#30637"
+msgid "After bedtime"
+msgstr "Zeptat se, zda stále sleduji, po večerce"
+
+msgctxt "#30639"
+msgid "Bedtime hour"
+msgstr "Hodina večerky"
+
+msgctxt "#30641"
+msgid "Bedtime minute"
+msgstr "Minuta večerky"
+
+msgctxt "#30643"
+msgid "Mark watched when moving on early"
+msgstr "Při předčasném přechodu označit epizodu jako zhlédnutou"
+
+msgctxt "#30645"
+msgid "Resume the next episode"
+msgstr "Pokračovat v rozkoukaném dalším dílu od uložené pozice"
 
 msgctxt "#30700"
 msgid "Expert"
@@ -194,7 +274,7 @@ msgstr "Otestovat vzhled uživatelského rozhraní"
 
 msgctxt "#30803"
 msgid "Enable DEMO mode"
-msgstr ""
+msgstr "Zapnout ukázkový režim"
 
 msgctxt "#30805"
 msgid "Show an UpNext pop-up…"
@@ -211,3 +291,7 @@ msgstr "Zobrazit pop-up ověření pozornosti…"
 msgctxt "#30811"
 msgid "Show a StillWatchingSimple pop-up…"
 msgstr "Zobrazit jednoduchý pop-up ověření pozornosti…"
+
+msgctxt "#30813"
+msgid "Test Skip button"
+msgstr "Vyzkoušet tlačítko přeskočení"

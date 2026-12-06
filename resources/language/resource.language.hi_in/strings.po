@@ -94,6 +94,22 @@ msgctxt "#30049"
 msgid "Next Episode"
 msgstr "अगला एपिसोड"
 
+msgctxt "#30050"
+msgid "Next episode in $INFO[Window.Property(credits_remaining)] s"
+msgstr ""
+
+msgctxt "#30051"
+msgid "Back: keep watching"
+msgstr ""
+
+msgctxt "#30052"
+msgid "Skip intro"
+msgstr ""
+
+msgctxt "#30053"
+msgid "Skip recap"
+msgstr ""
+
 msgctxt "#30060"
 msgid "[B]UP NEXT DEMO MODE ENABLED[/B]"
 msgstr ""
@@ -113,12 +129,16 @@ msgid "Features"
 msgstr "विशेषताएं"
 
 msgctxt "#30503"
-msgid "Set the display mode for the notifications"
+msgid "Popup style"
 msgstr "सूचनाओं के लिए प्रदर्शन मोड सेट करें"
 
 msgctxt "#30505"
-msgid "Show a \"Stop\" button instead of a \"Close\" button"
+msgid "Show Stop instead of Close"
 msgstr "बंद करने के पहले रुकने का बटन दिखाए"
+
+msgctxt "#30507"
+msgid "Use OK/Select for playback controls"
+msgstr ""
 
 msgctxt "#30600"
 msgid "Behaviour"
@@ -129,7 +149,7 @@ msgid "Features"
 msgstr "विशेषताएं"
 
 msgctxt "#30603"
-msgid "Default action when nothing selected"
+msgid "When the countdown ends"
 msgstr "कुछ नहीं चुने जाने पर डिफ़ॉल्ट कार्रवाई"
 
 msgctxt "#30605"
@@ -137,15 +157,15 @@ msgid "Include already watched episodes"
 msgstr "पहले से देखे गए एपिसोड शामिल करें"
 
 msgctxt "#30607"
-msgid "Number of episodes before \"Still there?\" query"
+msgid "After this many episodes"
 msgstr "\"मौजूद?\" से पहले एपिसोड की संख्या"
 
 msgctxt "#30609"
-msgid "Duration in seconds for notification to be shown"
+msgid "Countdown length"
 msgstr "सूचना दिखाने के लिए सेकंड में अवधि"
 
 msgctxt "#30611"
-msgid "Customize autoplay duration by episode length"
+msgid "Vary by episode length"
 msgstr "एपिसोड की लंबाई के आधार पर ऑटोप्ले की अवधि को अनुकूलित करें"
 
 msgctxt "#30613"
@@ -171,6 +191,26 @@ msgstr "लम्बे एपिसोड  [COLOR gray]> 40 min[/COLOR]"
 msgctxt "#30623"
 msgid "Very long episodes  [COLOR gray]> 60 mins[/COLOR]"
 msgstr "काफी लम्बे एपिसोड  [COLOR gray]> 60 min[/COLOR]"
+
+msgctxt "#30625"
+msgid "Move on during the credits after"
+msgstr ""
+
+msgctxt "#30627"
+msgid "Intros and recaps"
+msgstr ""
+
+msgctxt "#30629"
+msgid "Show a Skip button"
+msgstr ""
+
+msgctxt "#30631"
+msgid "Skip intros automatically"
+msgstr ""
+
+msgctxt "#30633"
+msgid "Skip recaps automatically"
+msgstr ""
 
 msgctxt "#30700"
 msgid "Expert"
@@ -211,3 +251,7 @@ msgstr "एक अभी भी देख रहे पॉप-अप देख�
 msgctxt "#30811"
 msgid "Show a StillWatchingSimple pop-up…"
 msgstr "एक अभी भी देख रहे सरल पॉप-अप देखे"
+
+msgctxt "#30813"
+msgid "Test Skip button"
+msgstr ""

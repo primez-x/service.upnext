@@ -2,8 +2,6 @@
 # GNU General Public License v2.0 (see COPYING or https://www.gnu.org/licenses/gpl-2.0.txt)
 # pylint: disable=missing-docstring,protected-access
 
-from __future__ import absolute_import, division, unicode_literals
-
 import json
 import unittest
 import api as api_module
@@ -91,12 +89,11 @@ class QueueOwnershipTests(unittest.TestCase):
     def setUp(self):
         self.configure_api()
         self.api_module.Api._shared_state.clear()
-        self.api_module.Api.clear_caches()
         self.api = self.api_module.Api()
         self.transport = QueueTransport(self.playlistid, self.media_type)
         self.original_execute = self.utils.executeJSONRPC
         self.original_playlist = getattr(self.api_module, 'PlayList', None)
-        self.utils.clear_setting_cache()
+        self.utils.reload_settings()
         self.utils.executeJSONRPC = self.transport.execute
         transport = self.transport
 
@@ -112,10 +109,9 @@ class QueueOwnershipTests(unittest.TestCase):
 
     def tearDown(self):
         self.utils.executeJSONRPC = self.original_execute
-        self.utils.clear_setting_cache()
+        self.utils.reload_settings()
         self.api_module.PlayList = self.original_playlist
         self.api_module.Api._shared_state.clear()
-        self.api_module.Api.clear_caches()
 
     def queue(self):
         self.assertTrue(self.api.queue_next_item(self.item))
@@ -167,7 +163,6 @@ class QueueOwnershipTests(unittest.TestCase):
     def test_active_player_switch_preserves_other_playlist(self):
         self.queue()
         self.transport.active_playlistid = 1 - self.playlistid
-        self.api_module.Api.clear_caches()
         self.cancel([{'file': 'first'}, {'file': 'second'}, {'file': 'current'}])
         self.assertEqual(self.transport.playlists[1 - self.playlistid],
                          [{'file': 'other-player'}])

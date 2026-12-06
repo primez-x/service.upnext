@@ -1,164 +1,125 @@
 # -*- coding: utf-8 -*-
 # GNU General Public License v2.0 (see COPYING or https://www.gnu.org/licenses/gpl-2.0.txt)
 
-from __future__ import absolute_import, division, unicode_literals
-from datetime import datetime
-from platform import machine
-from time import time
-from xbmc import Player
-from xbmcgui import WindowXMLDialog
-from statichelper import from_unicode
-from utils import get_setting_bool, get_setting_int, localize, localize_date, localize_time
+from time import monotonic
+from xbmc import executebuiltin, getCondVisibility
+from xbmcgui import ControlButton, getCurrentWindowDialogId
+from popup import Popup
+from utils import get_setting_bool, jsonrpc, localize
 
-ACTION_PLAYER_STOP = 13
-ACTION_NAV_BACK = 92
-OS_MACHINE = machine()
-PROGRESS_PERCENT_STEP = 0.4
-
-
-def focus_default_control(dialog, play_mode):
-    """Focus the configured action across button and grouplist layouts."""
-    try:
-        if play_mode == 1:
-            control = dialog.getControl(3013)
-        else:
-            try:
-                control = dialog.getControl(20)
-            except RuntimeError:
-                control = dialog.getControl(3012)
-        dialog.setFocus(control)
-    except RuntimeError:
-        if play_mode == 1:
-            # A skin without a safe cancel control must not default to Watch Now.
-            dialog.cancel = True
-            dialog.close()
+ACTION_SHOW_OSD = 24
+ACTION_MOVE_LEFT = 1
+ACTION_MOVE_RIGHT = 2
+ACTION_MOVE_UP = 3
+ACTION_MOVE_DOWN = 4
+ACTION_CONTEXT_MENU = 117
 
 
-class UpNext(WindowXMLDialog):
-    item = None
-    cancel = False
+class UpNext(Popup):
     watchnow = False
-    progress_step_size = 0
-    current_progress_percent = 100
-    progress_control = None
-    player = None
-    _progress_checked = False
-    _last_progress_percent = None
-    _last_remaining_text = None
-    _last_endtime_text = None
-    _last_endtime_minute = None
-
-    def __init__(self, *args, **kwargs):
-        self.player = kwargs.pop('player', None)
-        self.action_exitkeys_id = [10, 13]
-        self.progress_control = None
-        self._progress_checked = False
-        self._last_progress_percent = None
-        self._last_remaining_text = None
-        self._last_endtime_text = None
-        self._last_endtime_minute = None
-        if OS_MACHINE[0:5] == 'armv7':
-            WindowXMLDialog.__init__(self)
-        else:
-            WindowXMLDialog.__init__(self, *args, **kwargs)
+    auto_advance = False
+    playback_control = None
+    playback_dialog_id = None
+    controls_pending = False
+    controls_seen = False
+    controls_check_at = 0
 
     def onInit(self):  # pylint: disable=invalid-name
-        self.set_info()
-        self.prepare_progress_control()
+        super().onInit()
+        if get_setting_bool('stopAfterClose'):
+            self.getControl(3013).setLabel(localize(30033))  # Stop
+        else:
+            self.getControl(3013).setLabel(localize(30034))  # Close
+        self.playback_dialog_id = getCurrentWindowDialogId()
+        if get_setting_bool('selectOpensPlaybackControls'):
+            if self.playback_control is None:
+                self.prepare_playback_controls()
+            else:
+                self.setFocus(self.playback_control)
 
+    def prepare_playback_controls(self):
+        """Let Select open the player until navigation enters the popup buttons."""
+        # A neutral focus target works with existing skin overrides too. It adds
+        # no visible button and leaves every existing button's action unchanged.
+        self.playback_control = ControlButton(
+            -1000, -1000, 1, 1, '', focusTexture='', noFocusTexture='')
+        self.addControl(self.playback_control)
         try:
-            self.getControl(3013).setLabel(localize(
-                30033 if get_setting_bool('stopAfterClose', cache=True) else 30034))
-        except RuntimeError:  # A skin can omit the close control.
-            pass
-        focus_default_control(self, get_setting_int('autoPlayMode', cache=True))
-
-    def set_info(self):
-        # Provider-supplied items may omit season/episode/art; never let
-        # incomplete data crash the popup
-        item = self.item or {}
-        episode_info = '{season}x{episode}.'.format(
-            season=item.get('season', ''), episode=item.get('episode', ''))
-        if item.get('rating') is None:
-            rating = ''
+            target = self.getControl(20)  # Default skin's visible button group.
+        except RuntimeError:
+            target = self.getControl(3012)  # Skins with a direct Watch now button.
+        if get_setting_bool('seekWithArrows'):
+            self.playback_control.setNavigation(*(self.playback_control,) * 4)
         else:
-            try:
-                rating = str(round(float(item.get('rating')), 1))
-            except (TypeError, ValueError):
-                rating = ''
+            self.playback_control.setNavigation(target, target, target, target)
+        self.setFocus(self.playback_control)
 
-        if self.item is not None:
-            art = item.get('art') or {}
-            self.setProperty('fanart', art.get('tvshow.fanart', ''))
-            self.setProperty('landscape', art.get('tvshow.landscape', ''))
-            self.setProperty('clearart', art.get('tvshow.clearart', ''))
-            self.setProperty('clearlogo', art.get('tvshow.clearlogo', ''))
-            self.setProperty('poster', art.get('tvshow.poster', ''))
-            self.setProperty('thumb', art.get('thumb', ''))
-            self.setProperty('plot', self.item.get('plot', ''))
-            self.setProperty('tvshowtitle', self.item.get('showtitle', ''))
-            self.setProperty('title', self.item.get('title', ''))
-            self.setProperty('season', str(self.item.get('season', '')))
-            self.setProperty('episode', str(self.item.get('episode', '')))
-            self.setProperty('seasonepisode', episode_info)
-            self.setProperty('year', localize_date(self.item.get('firstaired', '')))
-            self.setProperty('rating', rating)
-            self.setProperty('playcount', str(self.item.get('playcount', 0)))
-            self.setProperty('runtime', str(self.item.get('runtime', '')))
+    def open_playback_controls(self):
+        # The native OSD takes input while the next-episode popup stays visible.
+        # Returning from the OSD restores the popup without cancelling playback.
+        self.controls_pending = True
+        self.controls_seen = False
+        self.controls_check_at = 0
+        executebuiltin('ActivateWindow(videoosd)')
 
-    def prepare_progress_control(self):
-        self._progress_checked = True
-        try:
-            self.progress_control = self.getControl(3014)
-        except RuntimeError:  # Occurs when skin does not include progress control
-            self.progress_control = None
+    def restore_after_playback_controls(self):
+        """Restore a hidden popup after Kodi closes the playback controls."""
+        if (not self.controls_pending or not self.playback_dialog_id or self.is_cancel()
+                or self.is_watch_now() or self.is_auto_advance()):
+            return
+        now = monotonic()
+        if now < self.controls_check_at:
+            return
+        if getCondVisibility('Window.IsVisible(videoosd)'):
+            self.controls_seen = True
+            self.controls_check_at = now + .5
+        elif self.controls_seen:
+            self.controls_pending = False
+            if not getCondVisibility('Window.IsVisible(%d)' % self.playback_dialog_id):
+                self.show()
+
+    def onClick(self, controlId):  # pylint: disable=invalid-name
+        if self.playback_control is not None and controlId == self.playback_control.getId():
+            self.open_playback_controls()
         else:
-            self._last_progress_percent = self.current_progress_percent
-            self.progress_control.setPercent(self.current_progress_percent)  # pylint: disable=no-member,useless-suppression
+            super().onClick(controlId)
 
-    def set_item(self, item):
-        self.item = item
-
-    def set_progress_step_size(self, progress_step_size):
-        self.progress_step_size = progress_step_size
-
-    def update_progress_control(self, remaining=None, runtime=None, period=None):
-        if remaining is not None and period:
-            # From the real time left, so slow ticks and seeks inside the
-            # window don't make the bar drift from the countdown
-            self.current_progress_percent = min(100.0, max(0.0, 100.0 * remaining / period))
+    def onAction(self, action):  # pylint: disable=invalid-name
+        if action == ACTION_SHOW_OSD:
+            self.open_playback_controls()
+        elif self.playback_control is not None and get_setting_bool('seekWithArrows'):
+            neutral = self.getFocusId() == self.playback_control.getId()
+            directions = {ACTION_MOVE_LEFT: 'smallbackward', ACTION_MOVE_RIGHT: 'smallforward',
+                          ACTION_MOVE_UP: 'bigforward', ACTION_MOVE_DOWN: 'bigbackward'}
+            if action == ACTION_CONTEXT_MENU:
+                if neutral:
+                    try:
+                        self.setFocus(self.getControl(20))
+                    except RuntimeError:
+                        self.setFocus(self.getControl(3012))
+                else:
+                    self.setFocus(self.playback_control)
+            elif neutral and any(action == direction for direction in directions):
+                direction = next(command for direction, command in directions.items() if action == direction)
+                players = jsonrpc(method='Player.GetActivePlayers').get('result') or []
+                player = next((item for item in players if item.get('type') == 'video'), None)
+                if player is not None:
+                    jsonrpc(method='Player.Seek', params={'playerid': player['playerid'], 'value': {'step': direction}})
+            else:
+                super().onAction(action)
+        elif (action == ACTION_MOVE_UP and self.playback_control is not None
+              and self.getFocusId() != self.playback_control.getId()):
+            # Return from the horizontal Next/Close buttons to the neutral
+            # target so Select can open playback controls again.
+            self.setFocus(self.playback_control)
         else:
-            self.current_progress_percent = max(0.0, self.current_progress_percent - self.progress_step_size)
-        if self.progress_control is None and not self._progress_checked:
-            self.prepare_progress_control()
-        if self.progress_control is not None:
-            last_percent = self._last_progress_percent
-            if (last_percent is None
-                    or abs(self.current_progress_percent - last_percent) >= PROGRESS_PERCENT_STEP
-                    or (self.current_progress_percent in (0.0, 100.0) and self.current_progress_percent != last_percent)):
-                self._last_progress_percent = self.current_progress_percent
-                self.progress_control.setPercent(self.current_progress_percent)  # pylint: disable=no-member,useless-suppression
+            super().onAction(action)
 
+    def set_credits_countdown(self, remaining=None):
+        self.setProperty('credits_countdown', 'true' if remaining is not None else '')
+        self.setProperty('credits_remaining', str(remaining) if remaining is not None else '')
         if remaining is not None:
-            remaining_text = '%02d' % remaining
-            if remaining_text != self._last_remaining_text:
-                self._last_remaining_text = remaining_text
-                self.setProperty('remaining', from_unicode(remaining_text))
-        if runtime:
-            end_ts = time() + runtime
-            end_minute = int(end_ts // 60)
-            if end_minute != self._last_endtime_minute:
-                self._last_endtime_minute = end_minute
-                endtime_text = localize_time(datetime.fromtimestamp(end_ts))
-                if endtime_text != self._last_endtime_text:
-                    self._last_endtime_text = endtime_text
-                    self.setProperty('endtime', from_unicode(endtime_text))
-
-    def set_cancel(self, cancel):
-        self.cancel = cancel
-
-    def is_cancel(self):
-        return self.cancel
+            self.set_remaining(remaining)
 
     def set_watch_now(self, watchnow):
         self.watchnow = watchnow
@@ -166,28 +127,11 @@ class UpNext(WindowXMLDialog):
     def is_watch_now(self):
         return self.watchnow
 
-    def onFocus(self, controlId):  # pylint: disable=invalid-name
-        pass
+    def set_auto_advance(self):
+        self.auto_advance = True
 
-    def doAction(self):  # pylint: disable=invalid-name
-        pass
+    def is_auto_advance(self):
+        return self.auto_advance
 
-    def closeDialog(self):  # pylint: disable=invalid-name
-        self.close()
-
-    def onClick(self, controlId):  # pylint: disable=invalid-name
-        if controlId == 3012:  # Watch now
-            self.set_watch_now(True)
-            self.close()
-        elif controlId == 3013:  # Close / Stop
-            self.set_cancel(True)
-            if get_setting_bool('stopAfterClose', cache=True):
-                (self.player or Player()).stop()
-            self.close()
-
-    def onAction(self, action):  # pylint: disable=invalid-name
-        if action == ACTION_PLAYER_STOP:
-            self.close()
-        elif action == ACTION_NAV_BACK:
-            self.set_cancel(True)
-            self.close()
+    def confirm(self):
+        self.set_watch_now(True)

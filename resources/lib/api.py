@@ -1,42 +1,107 @@
 # -*- coding: utf-8 -*-
 # GNU General Public License v2.0 (see COPYING or https://www.gnu.org/licenses/gpl-2.0.txt)
 
-from __future__ import absolute_import, division, unicode_literals
-from xbmc import Monitor, PLAYLIST_VIDEO, PLAYLIST_MUSIC
-from utils import event, get_int, get_setting_bool, get_setting_int, jsonrpc, log as ulog
+from xbmc import PLAYLIST_VIDEO, PLAYLIST_MUSIC
+from utils import binge_mode, event, get_int, get_setting_bool, get_setting_int, jsonrpc, log as ulog, wait_for_abort
+
+
+# Binge mode moves on this many seconds into the end credits when the setting is 0
+BINGE_CREDITS_DELAY = 10
+
+# Episode details shown in the popup
+EPISODE_PROPERTIES = ['art', 'dateadded', 'episode', 'file', 'firstaired', 'lastplayed',
+                      'playcount', 'plot', 'rating', 'resume', 'runtime', 'season',
+                      'showtitle', 'streamdetails', 'title', 'tvshowid', 'writer']
+
+
+def credits_autoplay_deadline(data, play_time, total_time):
+    """Return an opt-in playback deadline only when a credits offset is known."""
+    delay = get_setting_int('autoPlayCreditsTime')
+    if delay <= 0 and binge_mode():
+        delay = BINGE_CREDITS_DELAY
+    if delay <= 0:
+        return None
+    try:
+        offset = float(data.get('notification_offset'))
+    except (TypeError, ValueError):
+        return None
+    if not 0 < offset < total_time:
+        return None
+    # An earlier notification_time may show the prompt before the credits.
+    # A late prompt still gives the viewer the full configured response time.
+    return min(total_time, max(play_time, offset) + delay)
+
+
+def get_watched_state(episodeid):
+    """Return (play count, resume position) of a library episode, or None if it isn't in the library"""
+    result = jsonrpc(method='VideoLibrary.GetEpisodeDetails', params={
+        'episodeid': episodeid, 'properties': ['playcount', 'resume'],
+    })
+    details = (result.get('result') or {}).get('episodedetails')
+    if not details:
+        return None
+    return details.get('playcount') or 0, (details.get('resume') or {}).get('position') or 0
+
+
+def playing_episode_id():
+    """Return the library ID of the playing episode, or None if no library episode is playing"""
+    players = jsonrpc(method='Player.GetActivePlayers').get('result') or []
+    video = [player.get('playerid') for player in players if player.get('type') == 'video']
+    if not video:
+        return None
+    item = (jsonrpc(method='Player.GetItem', params={'playerid': video[0]}).get('result') or {}).get('item') or {}
+    return item.get('id') if item.get('type') == 'episode' else None
+
+
+def playlist_position():
+    """Return the playing video's position in its playlist: -1 when Kodi didn't play it from one (an
+    add-on opened it with Player.Open, for example), None when there is no answer"""
+    playerid = Api._get_playerid(playerid_cache=[None])  # pylint: disable=protected-access
+    if playerid is None:
+        return None
+    result = jsonrpc(method='Player.GetProperties', params={'playerid': playerid, 'properties': ['position']})
+    return get_int(result.get('result'), 'position', None)
+
+
+def play_queued_item():
+    """Open the item Up Next queued, the playlist's last, directly"""
+    playlistid = Api.get_playlistid()
+    if playlistid < 0:
+        playlistid = Api.PLAYER_PLAYLIST['video']
+    result = jsonrpc(method='Playlist.GetItems', params={'playlistid': playlistid})
+    items = (result.get('result') or {}).get('items') or []
+    if not items:
+        return False
+    jsonrpc(method='Player.Open', params={'item': {'playlistid': playlistid, 'position': len(items) - 1}})
+    return True
+
+
+def mark_watched(episodeid, playcount):
+    """Set a library episode's play count and clear its resume point"""
+    jsonrpc(method='VideoLibrary.SetEpisodeDetails', params={
+        'episodeid': episodeid, 'playcount': playcount, 'resume': {'position': 0, 'total': 0},
+    })
 
 
 class Api:  # pylint: disable=too-many-public-methods
     """Main API class"""
     _shared_state = {}
-    _playerid_cache = None
-    _playlistid_cache = None
-    # Playlist ID and identity of the confirmed add-on-owned entry.
-    queued_item = None
+    queued_item = None  # the playlist and identity of the entry Up Next added, see queue_next_item()
 
     PLAYER_PLAYLIST = {
         'video': PLAYLIST_VIDEO,  # 1
         'audio': PLAYLIST_MUSIC   # 0
     }
 
-    def __init__(self, monitor=None):
+    def __init__(self):
         """Constructor for Api class"""
         self.__dict__ = self._shared_state
         self.data = {}
         self.encoding = 'base64'
-        if monitor is not None:
-            self.monitor = monitor
-        elif 'monitor' not in self._shared_state:
-            self.monitor = None
 
-    def _get_monitor(self):
-        if getattr(self, 'monitor', None) is None:
-            return Monitor()
-        return self.monitor
-
-    def log(self, msg, level=2, *args):  # pylint: disable=keyword-arg-before-vararg
+    def log(self, msg, level=2):
         """Log wrapper"""
-        ulog(msg, *args, name=self.__class__.__name__, level=level)
+        ulog(msg, name=self.__class__.__name__, level=level)
 
     def has_addon_data(self):
         return self.data
@@ -54,18 +119,12 @@ class Api:  # pylint: disable=too-many-public-methods
         jsonrpc(method='Player.Open', id=0, params={'item': {'episodeid': episode.get('episodeid')}})
 
     @staticmethod
-    def clear_caches():
-        """Invalidate player/playlist ID caches (call when playback stops/ends/errors)."""
-        Api._playerid_cache = None
-        Api._playlistid_cache = None
-
-    @staticmethod
-    def _get_playerid():
+    def _get_playerid(playerid_cache=[None]):  # pylint: disable=dangerous-default-value
         """Function to get active player playerid"""
 
         # We don't need to actually get playerid everytime, cache and reuse instead
-        if Api._playerid_cache is not None:
-            return Api._playerid_cache
+        if playerid_cache[0] is not None:
+            return playerid_cache[0]
 
         # Sometimes Kodi gets confused and uses a music playlist for video content,
         # so get the first active player instead, default to video player.
@@ -80,32 +139,29 @@ class Api:  # pylint: disable=too-many-public-methods
         if playerid == -1:
             return None
 
-        Api._playerid_cache = playerid
+        playerid_cache[0] = playerid
         return playerid
 
     @staticmethod
-    def get_playlistid():
+    def get_playlistid(playlistid_cache=[None]):  # pylint: disable=dangerous-default-value
         """Function to get playlistid of active player"""
 
-        if Api._playlistid_cache is not None:
-            return Api._playlistid_cache
-
-        playerid = Api._get_playerid()
-        if playerid is None:
-            return Api.PLAYER_PLAYLIST['video']
+        # We don't need to actually get playlistid everytime, cache and reuse instead
+        if playlistid_cache[0] is not None:
+            return playlistid_cache[0]
 
         result = jsonrpc(
             method='Player.GetProperties',
             params={
-                'playerid': playerid,
+                'playerid': Api._get_playerid(playerid_cache=[None]),
                 'properties': ['playlistid'],
             }
         )
-        Api._playlistid_cache = get_int(
+        result = get_int(
             result.get('result', {}), 'playlistid', Api.PLAYER_PLAYLIST['video']
         )
 
-        return Api._playlistid_cache
+        return result
 
     @staticmethod
     def _queue_playlist_items(playlistid):
@@ -223,9 +279,7 @@ class Api:  # pylint: disable=too-many-public-methods
             'playlistid': Api.get_playlistid(),
             # limits are zero indexed, position is one indexed
             'limits': {'start': position, 'end': position + 1},
-            'properties': ['art', 'episode', 'file', 'firstaired',
-                           'playcount', 'plot', 'rating', 'runtime', 'season',
-                           'showtitle', 'title', 'tvshowid'],
+            'properties': EPISODE_PROPERTIES,
         })
 
         item = result.get('result', {}).get('items')
@@ -257,7 +311,7 @@ class Api:  # pylint: disable=too-many-public-methods
             self.log('Playing the next episode directly', 2)
             jsonrpc(method='Player.Open', params={'item': {'file': self.data.get('play_url')}})
         else:
-            self.log('Sending %s data to add-on to play', 2, self.encoding)
+            self.log('Sending %s data to add-on to play' % self.encoding, 2)
             event(message=self.data.get('id'), data=self.data.get('play_info'), sender='upnextprovider', encoding=self.encoding)
 
     def handle_addon_lookup_of_next_episode(self):
@@ -273,189 +327,126 @@ class Api:  # pylint: disable=too-many-public-methods
         return self.data.get('current_episode')
 
     def _provider_int(self, key):
+        """Return an add-on's number, or None when it is missing or not a number"""
         value = self.data.get(key)
         if value is None:
             return None
         try:
             return int(value)
         except (TypeError, ValueError):
-            self.log('Ignoring invalid %s from provider', 1, key)
+            self.log('Ignoring invalid %s from provider' % key, 1)
             return None
 
     def notification_time(self, total_time=None):
         # Alway use metadata, when available
         notification_time = self._provider_int('notification_time')
-        if notification_time is not None:
+        if notification_time:
             return max(0, notification_time)
 
         # Some consumers send the offset when the credits start (e.g. Netflix)
         notification_offset = self._provider_int('notification_offset')
-        if total_time and notification_offset is not None:
+        if total_time and notification_offset:
             return total_time - notification_offset
 
         # Use a customized notification time, when configured
-        # This is called every service tick, so the settings are cached per playback
-        if total_time and get_setting_bool('customAutoPlayTime', cache=True):
+        if total_time and get_setting_bool('customAutoPlayTime'):
             if total_time > 60 * 60:
-                return get_setting_int('autoPlayTimeXL', cache=True)
+                return get_setting_int('autoPlayTimeXL')
             if total_time > 40 * 60:
-                return get_setting_int('autoPlayTimeL', cache=True)
+                return get_setting_int('autoPlayTimeL')
             if total_time > 20 * 60:
-                return get_setting_int('autoPlayTimeM', cache=True)
+                return get_setting_int('autoPlayTimeM')
             if total_time > 10 * 60:
-                return get_setting_int('autoPlayTimeS', cache=True)
-            return get_setting_int('autoPlayTimeXS', cache=True)
+                return get_setting_int('autoPlayTimeS')
+            return get_setting_int('autoPlayTimeXS')
 
         # Use one global default, regardless of episode length
-        return get_setting_int('autoPlaySeasonTime', cache=True)
+        return get_setting_int('autoPlaySeasonTime')
 
     def notification_duration(self):
-        """Return a provider-requested bounded popup duration, if any."""
-        duration = self.data.get('notification_duration')
-        if duration is None:
+        """Return how long an add-on lets the next-episode popup count down (seconds), or None"""
+        duration = self._provider_int('notification_duration')
+        if duration is None or duration <= 0:
             return None
-        try:
-            duration = int(duration)
-        except (TypeError, ValueError):
-            self.log('Ignoring invalid notification duration', 1)
-            return None
-        if duration <= 0:
-            return None
-        # Keep a malformed provider payload from recreating a multi-minute
-        # overlay. Native notifications do not send this field.
+        # Keep a malformed payload from covering the video for minutes
         return min(duration, 60)
 
-    def get_now_playing(self, max_tries=20):
-        """Return Player.GetItem details for the active player, or {} if none becomes active"""
-        from_cache = Api._playerid_cache is not None
-        playerid = Api._playerid_cache
-        if playerid is None:
-            # The player can take a moment to become active, so poll a bounded
-            # number of times instead of busy-looping forever.
-            monitor = self._get_monitor()
-            result = {}
-            for attempt in range(max_tries):
-                result = jsonrpc(method='Player.GetActivePlayers') or {}
-                self.log('Got active player', 2)
-                players = result.get('result')
-                if players:
-                    playerid = players[0].get('playerid')
-                    if playerid is not None:
-                        Api._playerid_cache = playerid
-                    break
-                if attempt < max_tries - 1 and monitor.waitForAbort(0.1):
-                    return {}
+    def get_now_playing(self):
+        # The player can take a moment to become active, but don't wait forever
+        for _ in range(10):
+            result = jsonrpc(method='Player.GetActivePlayers')
+            if result.get('result'):
+                break
+            if wait_for_abort(0.1):
+                return None
+        else:
+            self.log('No active player found', 1)
+            return None
+        self.log('Got active player %s' % result, 2)
 
-            if playerid is None:
-                self.log('No active player found after %d tries', 1, max_tries)
-                return {}
+        playerid = result.get('result')[0].get('playerid')
 
         # Get details of the playing media
         self.log('Getting details of now playing media', 2)
         result = jsonrpc(method='Player.GetItem', params={
             'playerid': playerid,
-            'properties': ['episode', 'season', 'showtitle', 'tvshowid'],
+            'properties': ['episode', 'genre', 'playcount', 'plotoutline', 'season', 'showtitle', 'tvshowid'],
         })
-        if from_cache and (not isinstance(result, dict) or 'error' in result):
-            Api._playerid_cache = None
-            return self.get_now_playing(max_tries=max_tries)
-        self.log('Got details of now playing media', 2)
+        self.log('Got details of now playing media %s' % result, 2)
         return result
 
-    def handle_kodi_lookup_of_episode(self, tvshowid, current_file, include_watched, current_episode_id, current_season=None):
-        season = None
-        if current_season is not None:
-            try:
-                season_num = int(current_season)
-            except (TypeError, ValueError):
-                season_num = -1
-            if season_num >= 0:
-                season = season_num
-
-        next_episode = None
-        if season is not None:
-            result = jsonrpc(method='VideoLibrary.GetEpisodes', params={
-                'tvshowid': tvshowid,
-                'season': season,
-                'properties': ['file', 'playcount'],
-                'sort': {'method': 'episode'},
-            })
-            if result.get('result'):
-                next_episode = self.find_next_episode(
-                    result, current_file, include_watched, current_episode_id
-                )
-
-        if next_episode is None:
-            result = jsonrpc(method='VideoLibrary.GetEpisodes', params={
-                'tvshowid': tvshowid,
-                'properties': ['file', 'playcount'],
-                'sort': {'method': 'episode'},
-            })
-            if not result.get('result'):
-                return None
-            next_episode = self.find_next_episode(
-                result, current_file, include_watched, current_episode_id
-            )
-
-        if not next_episode:
-            return None
-
-        episode_id = next_episode.get('episodeid')
-        if episode_id in (None, -1):
-            return None
-
-        details = jsonrpc(method='VideoLibrary.GetEpisodeDetails', params={
-            'episodeid': episode_id,
-            'properties': [
-                'art', 'episode', 'firstaired', 'playcount', 'plot',
-                'rating', 'runtime', 'season', 'showtitle', 'title',
-            ],
+    def handle_kodi_lookup_of_episode(self, tvshowid, current_file, include_watched, current_episode_id):
+        # Only fetch what's needed to choose, then the full details of the chosen episode
+        result = jsonrpc(method='VideoLibrary.GetEpisodes', params={
+            'tvshowid': tvshowid,
+            'properties': ['episode', 'file', 'playcount', 'season'],
+            'sort': {'method': 'episode'},
         })
-        episode_details = details.get('result', {}).get('episodedetails')
-        if not episode_details:
-            return None
-        if isinstance(episode_details, dict) and 'episodeid' not in episode_details:
-            episode_details['episodeid'] = episode_id
 
-        self.log('Got details of next up episode', 2)
-        return episode_details
+        if not result.get('result'):
+            return None
+
+        self.log('Got %d episodes of the show' % len(result.get('result', {}).get('episodes', [])), 2)
+
+        # Find the next unwatched and the newest added episodes
+        episode = self.find_next_episode(result, current_file, include_watched, current_episode_id)
+        if not episode:
+            return None
+        return self.get_episode_details(episode.get('episodeid'))
+
+    @staticmethod
+    def get_episode_details(episodeid):
+        result = jsonrpc(method='VideoLibrary.GetEpisodeDetails', params={
+            'episodeid': episodeid,
+            'properties': EPISODE_PROPERTIES,
+        })
+        return result.get('result', {}).get('episodedetails')
 
     @staticmethod
     def showtitle_to_id(title):
-        if not title:
-            return -1
-        result = jsonrpc(
-            method='VideoLibrary.GetTVShows',
-            id='libTvShows',
-            params={
-                'properties': ['title'],
-                'filter': {'field': 'title', 'operator': 'is', 'value': title},
-                'limits': {'start': 0, 'end': 1},
-            },
-        )
+        result = jsonrpc(method='VideoLibrary.GetTVShows', id='libTvShows', params={'properties': ['title']})
 
         for tvshow in result.get('result', {}).get('tvshows', []):
-            if tvshow.get('label') == title or tvshow.get('title') == title:
-                return tvshow.get('tvshowid', -1)
-        return -1
+            if tvshow.get('label') == title:
+                return tvshow.get('tvshowid')
+        return '-1'
 
     @staticmethod
     def get_episode_id(showid, show_season, show_episode):
         show_season = int(show_season)
         show_episode = int(show_episode)
-        params = {
+        result = jsonrpc(method='VideoLibrary.GetEpisodes', params={
             'properties': ['episode', 'season'],
             'tvshowid': int(showid),
-        }
-        if show_season >= 0:
-            params['season'] = show_season
-        result = jsonrpc(method='VideoLibrary.GetEpisodes', params=params)
+            'season': show_season,
+        })
 
+        episodeid = 0
         for episode in result.get('result', {}).get('episodes', []):
             if episode.get('episodeid') and episode.get('season') == show_season and episode.get('episode') == show_episode:
-                return episode.get('episodeid')
+                episodeid = episode.get('episodeid')
 
-        return 0
+        return episodeid
 
     def find_next_episode(self, result, current_file, include_watched, current_episode_id):
         found_match = False

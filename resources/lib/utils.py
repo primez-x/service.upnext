@@ -1,40 +1,26 @@
 # -*- coding: utf-8 -*-
 # GNU General Public License v2.0 (see COPYING or https://www.gnu.org/licenses/gpl-2.0.txt)
 
-from __future__ import absolute_import, division, unicode_literals
-import sys
 import json
+import os
 from datetime import date
 from re import split as re_split
-from time import monotonic as _monotonic
-from xbmc import executeJSONRPC, getCondVisibility, getInfoLabel, getRegion, log as xlog, LOGDEBUG, LOGINFO
+from xbmc import executeJSONRPC, getCondVisibility, getRegion, log as xlog, LOGDEBUG, LOGINFO, Monitor
 from xbmcaddon import Addon
 from xbmcgui import Window
-from statichelper import from_unicode, to_unicode
 
 ADDON = Addon()
-HOME_WINDOW = Window(10000)
 
-# Settings that are read on service ticks are cached until clear_setting_cache()
-_SETTINGS_CACHE = {}
-_SETTINGS_ADDON = None
-_ADDON_INFO_CACHE = {}
-_BUILD_VERSION = None
-_TIME_FORMAT = None
 
-# The log settings are needed for every log() call, so cache values for LOG_SETTINGS_TTL seconds
-LOG_SETTINGS_TTL = 30  # seconds
-_LOG_SETTINGS = {}
+def is_armv7():
+    """Return whether this is a 32-bit ARM device, whose popups are created differently"""
+    # Not platform.machine(): without os.uname it starts a process, which crashes on Xbox (UWP)
+    return hasattr(os, 'uname') and os.uname().machine.startswith('armv7')
 
 
 def get_addon_info(key):
     """Return add-on information"""
-    value = _ADDON_INFO_CACHE.get(key)
-    if value is None:
-        value = to_unicode(ADDON.getAddonInfo(key))
-        if value:
-            _ADDON_INFO_CACHE[key] = value
-    return value
+    return ADDON.getAddonInfo(key)
 
 
 def addon_id():
@@ -47,46 +33,23 @@ def addon_path():
     return get_addon_info('path')
 
 
-def _build_version():
-    """Return cached System.BuildVersion string"""
-    global _BUILD_VERSION  # pylint: disable=global-statement
-    if _BUILD_VERSION is None:
-        build = getInfoLabel("System.BuildVersion")
-        if build:
-            _BUILD_VERSION = build
-        return build
-    return _BUILD_VERSION
-
-
-def get_kodi_version():
-    """Return Kodi version number as float"""
-    build = _build_version()
-    return float(build[:4])
-
-
 def is_repeat_one():
-    """Return True when the playing playlist repeats the current item, Kodi then plays it again"""
+    """Return whether the playing playlist repeats the current item, which Kodi then plays again"""
     return bool(getCondVisibility('Playlist.IsRepeatOne'))
 
 
 def get_property(key, window_id=10000):
     """Get a Window property"""
-    if window_id == 10000:
-        return to_unicode(HOME_WINDOW.getProperty(key))
-    return to_unicode(Window(window_id).getProperty(key))
+    return Window(window_id).getProperty(key)
 
 
 def set_property(key, value, window_id=10000):
     """Set a Window property"""
-    if window_id == 10000:
-        return HOME_WINDOW.setProperty(key, from_unicode(str(value)))
-    return Window(window_id).setProperty(key, from_unicode(str(value)))
+    return Window(window_id).setProperty(key, str(value))
 
 
 def clear_property(key, window_id=10000):
     """Clear a Window property"""
-    if window_id == 10000:
-        return HOME_WINDOW.clearProperty(key)
     return Window(window_id).clearProperty(key)
 
 
@@ -105,22 +68,27 @@ def get_int(obj, key=None, default=-1):
         return val if val else default
 
 
-def _get_settings_addon(use_cached=False):
-    """Return an Addon handle, reusing one instance per cache epoch when cached"""
-    global _SETTINGS_ADDON  # pylint: disable=global-statement
-    if not use_cached:
-        return Addon()
-    if _SETTINGS_ADDON is None:
-        _SETTINGS_ADDON = Addon()
-    return _SETTINGS_ADDON
+_SETTINGS = {}
 
 
-def get_setting(key, default=None, cache=False):
+def settings_addon():
+    """Return the Addon used to read settings, created once and replaced when the settings change"""
+    # Every new Addon() makes Kodi load the settings files again, so reuse one
+    # until the service monitor's onSettingsChanged() calls reload_settings()
+    if 'addon' not in _SETTINGS:
+        _SETTINGS['addon'] = Addon()
+    return _SETTINGS['addon']
+
+
+def reload_settings():
+    """Read the add-on settings again on next use"""
+    _SETTINGS.clear()
+
+
+def get_setting(key, default=None):
     """Get an add-on setting as string"""
-    if cache:
-        return _cached_setting(get_setting, key, default)
     try:
-        value = to_unicode(_get_settings_addon().getSetting(key))
+        value = settings_addon().getSetting(key)
     except RuntimeError:  # Occurs when the add-on is disabled
         return default
     if value == '' and default is not None:
@@ -128,12 +96,20 @@ def get_setting(key, default=None, cache=False):
     return value
 
 
-def get_setting_bool(key, default=None, cache=False):
+_MONITOR = []  # one xbmc.Monitor, made on first use
+
+
+def wait_for_abort(seconds):
+    """Wait, returning True early when Kodi asks the add-on to stop (xbmc.sleep doesn't wake for that)"""
+    if not _MONITOR:
+        _MONITOR.append(Monitor())
+    return _MONITOR[0].waitForAbort(seconds)
+
+
+def get_setting_bool(key, default=None):
     """Get an add-on setting as boolean"""
-    if cache:
-        return _cached_setting(get_setting_bool, key, default)
     try:
-        return _get_settings_addon().getSettingBool(key)
+        return settings_addon().getSettingBool(key)
     except (AttributeError, TypeError):  # On Krypton or older, or when not a boolean
         value = get_setting(key, default)
         if value not in ('false', 'true'):
@@ -143,12 +119,16 @@ def get_setting_bool(key, default=None, cache=False):
         return default
 
 
-def get_setting_int(key, default=None, cache=False):
+def binge_mode():
+    """Return whether binge mode is on: it skips intros and recaps, plays the next episode by default
+    and moves on during the end credits, whatever those settings say"""
+    return get_setting_bool('bingeMode', default=False)
+
+
+def get_setting_int(key, default=None):
     """Get an add-on setting as integer"""
-    if cache:
-        return _cached_setting(get_setting_int, key, default)
     try:
-        return _get_settings_addon().getSettingInt(key)
+        return settings_addon().getSettingInt(key)
     except (AttributeError, TypeError):  # On Krypton or older, or when not an integer
         value = get_setting(key, default)
         try:
@@ -157,50 +137,6 @@ def get_setting_int(key, default=None, cache=False):
             return default
     except RuntimeError:  # Occurs when the add-on is disabled
         return default
-
-
-def _cached_setting(getter, key, default):
-    """Return a setting from the cache, reading on first use"""
-    cache_key = (getter.__name__, key)
-    if cache_key not in _SETTINGS_CACHE:
-        addon = _get_settings_addon(use_cached=True)
-        if getter is get_setting_bool:
-            try:
-                value = addon.getSettingBool(key)
-            except (AttributeError, TypeError):
-                raw = to_unicode(addon.getSetting(key))
-                value = bool(raw == 'true') if raw in ('false', 'true') else default
-            except RuntimeError:
-                value = default
-        elif getter is get_setting_int:
-            try:
-                value = addon.getSettingInt(key)
-            except (AttributeError, TypeError):
-                raw = to_unicode(addon.getSetting(key))
-                try:
-                    value = int(raw)
-                except ValueError:
-                    value = default
-            except RuntimeError:
-                value = default
-        else:
-            try:
-                raw = to_unicode(addon.getSetting(key))
-                value = default if (raw == '' and default is not None) else raw
-            except RuntimeError:
-                value = default
-        _SETTINGS_CACHE[cache_key] = value
-    return _SETTINGS_CACHE[cache_key]
-
-
-def clear_setting_cache():
-    """Forget cached settings when playback starts or settings change"""
-    global _SETTINGS_ADDON, _BUILD_VERSION, _TIME_FORMAT  # pylint: disable=global-statement
-    _SETTINGS_CACHE.clear()
-    _SETTINGS_ADDON = None
-    _LOG_SETTINGS.clear()
-    _BUILD_VERSION = None
-    _TIME_FORMAT = None
 
 
 def encode_data(data, encoding='base64'):
@@ -213,11 +149,9 @@ def encode_data(data, encoding='base64'):
         from binascii import hexlify
         encoded_data = hexlify(json_data)
     else:
-        log("Unknown payload encoding type '%s'", encoding, level=0)
+        log("Unknown payload encoding type '%s'" % encoding, level=0)
         return None
-    if sys.version_info[0] > 2:
-        encoded_data = encoded_data.decode('ascii')
-    return encoded_data
+    return encoded_data.decode('ascii')
 
 
 def decode_data(encoded):
@@ -228,22 +162,21 @@ def decode_data(encoded):
         json_data = unhexlify(encoded)
     except (TypeError, Error):
         from base64 import b64decode
-        json_data = b64decode(encoded, validate=False)
+        json_data = b64decode(encoded)
     else:
         encoding = 'hex'
-    # NOTE: With Python 3.5 and older json.loads() does not support bytes or bytearray, so we convert to unicode
-    return json.loads(to_unicode(json_data)), encoding
+    return json.loads(json_data), encoding
 
 
 def decode_json(data):
-    # Provider payloads are untrusted input: malformed data must read as
-    # "not JSON" (the monitors' None branch), never raise in onNotification
+    """Decode an add-on's notification data, or return (None, None) when it isn't valid"""
+    # Provider payloads are untrusted input: malformed data must not raise in onNotification
     try:
         encoded = json.loads(data)
         if not encoded:
             return None, None
         return decode_data(encoded[0])
-    except Exception:  # pylint: disable=broad-except
+    except (TypeError, ValueError, IndexError, KeyError):
         return None, None
 
 
@@ -263,48 +196,22 @@ def event(message, data=None, sender=None, encoding='base64'):
     })
 
 
-def refresh_log_settings():
-    """Read log settings cached for LOG_SETTINGS_TTL seconds"""
-    _LOG_SETTINGS.update(
-        log_level=get_setting_int('logLevel', cache=True),
-        debug_logging=bool(get_global_setting('debug.showloginfo')),
-        expires=_monotonic() + LOG_SETTINGS_TTL,
-    )
-
-
-def log(msg, *args, **kwargs):
-    """Log information to the Kodi log
-
-    The message is only %-formatted with args when actually logged.
-    Supported keyword arguments are name and level (default: 1).
-    """
-    level = kwargs.get('level', 1)
-    if _LOG_SETTINGS.get('expires', 0) < _monotonic():
-        refresh_log_settings()
-    log_level = _LOG_SETTINGS.get('log_level')
-    debug_logging = _LOG_SETTINGS.get('debug_logging')
-    # When the logLevel setting cannot be read, log everything
-    if not debug_logging and log_level is not None and log_level < level:
+def log(msg, name=None, level=1):
+    """Log information to the Kodi log"""
+    log_level = get_setting_int('logLevel', level)
+    # A cheap info call instead of a JSON-RPC round trip on every log line
+    debug_logging = getCondVisibility('System.GetBool(debug.showloginfo)')
+    if not debug_logging and log_level < level:
         return
-    if args:
-        if len(args) == 1 and isinstance(args[0], dict):
-            args = args[0]
-        msg = msg % args
-    if debug_logging:
-        level = LOGDEBUG
-    elif get_kodi_version() >= 19:
-        level = LOGINFO
-    else:
-        level = LOGINFO + 1
-    xlog('[%s] %s -> %s' % (addon_id(), kwargs.get('name'), from_unicode(msg)), level=level)
+    level = LOGDEBUG if debug_logging else LOGINFO
+    xlog('[%s] %s -> %s' % (addon_id(), name, msg), level=level)
 
 
-def calculate_progress_steps(period, update_interval_sec=0.1):
-    """Calculate the progress percentage to subtract for each tick."""
-    period = int(period)
-    if period == 0:  # Avoid division by zero
+def calculate_progress_steps(period):
+    """Calculate a progress step"""
+    if int(period) == 0:  # Avoid division by zero
         return 10.0
-    return (100.0 * update_interval_sec) / period
+    return (100.0 / int(period)) / 10
 
 
 def jsonrpc(**kwargs):
@@ -317,12 +224,9 @@ def jsonrpc(**kwargs):
 
 
 def get_global_setting(setting):
-    """Get a Kodi setting"""
-    if setting == 'debug.showloginfo':
-        return bool(getCondVisibility('System.GetBool(debug.showloginfo)'))
-    result = jsonrpc(method='Settings.GetSettingValue',
-                     params={'setting': setting})
-    return result.get('result', {}).get('value')
+    """Return the value of a Kodi setting, or None when Kodi doesn't have it"""
+    result = jsonrpc(method='Settings.GetSettingValue', params={'setting': setting})
+    return (result.get('result') or {}).get('value')
 
 
 def localize(string_id):
@@ -342,34 +246,18 @@ def localize_date(date_string):
             int(part)
             for part in re_split(r'[\W]', date_string)[:3]
         ))
-    except ValueError:
-        return date_string
+    except (TypeError, ValueError):
+        # Not a full date, e.g. a year-only firstaired from an add-on, or no date at all
+        return '' if date_string is None else str(date_string)
 
     return date_object.strftime(date_format)
 
 
 def localize_time(time):
     """Localize time format"""
-    global _TIME_FORMAT  # pylint: disable=global-statement
-    time_format = _TIME_FORMAT
-    if time_format is None:
-        time_format = getRegion('time')
-        # Fix a bug in Kodi v18.5 and older causing double hours
-        # https://github.com/xbmc/xbmc/pull/17380
-        time_format = time_format.replace('%H%H:', '%H:')
-        # Strip off seconds
-        time_format = time_format.replace(':%S', '')
-        if time_format:
-            _TIME_FORMAT = time_format
+    time_format = getRegion('time')
+
+    # Strip off seconds
+    time_format = time_format.replace(':%S', '')
 
     return time.strftime(time_format)
-
-
-def kodi_version():
-    """Returns full Kodi version as string"""
-    return _build_version().split(' ')[0]
-
-
-def kodi_version_major():
-    """Returns major Kodi version as integer"""
-    return int(kodi_version().split('.')[0])

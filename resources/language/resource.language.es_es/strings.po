@@ -94,6 +94,22 @@ msgctxt "#30049"
 msgid "Next Episode"
 msgstr "Siguiente episodio"
 
+msgctxt "#30050"
+msgid "Next episode in $INFO[Window.Property(credits_remaining)] s"
+msgstr ""
+
+msgctxt "#30051"
+msgid "Back: keep watching"
+msgstr ""
+
+msgctxt "#30052"
+msgid "Skip intro"
+msgstr ""
+
+msgctxt "#30053"
+msgid "Skip recap"
+msgstr ""
+
 msgctxt "#30060"
 msgid "[B]UP NEXT DEMO MODE ENABLED[/B]"
 msgstr "[B]UP NEXT MODO DE DEMOSTRACIÓN HABILITADO[/B]"
@@ -113,12 +129,16 @@ msgid "Features"
 msgstr "Características"
 
 msgctxt "#30503"
-msgid "Set the display mode for the notifications"
+msgid "Popup style"
 msgstr "Modo de visualización para notificaciones"
 
 msgctxt "#30505"
-msgid "Show a \"Stop\" button instead of a \"Close\" button"
+msgid "Show Stop instead of Close"
 msgstr "Mostrar botón \"Detener\" en lugar de \"Cerrar\""
+
+msgctxt "#30507"
+msgid "Use OK/Select for playback controls"
+msgstr ""
 
 msgctxt "#30600"
 msgid "Behaviour"
@@ -129,7 +149,7 @@ msgid "Features"
 msgstr "Características"
 
 msgctxt "#30603"
-msgid "Default action when nothing selected"
+msgid "When the countdown ends"
 msgstr "Acción predeterminada cuando no se selecciona nada"
 
 msgctxt "#30605"
@@ -137,15 +157,15 @@ msgid "Include already watched episodes"
 msgstr "Incluir episodios ya vistos"
 
 msgctxt "#30607"
-msgid "Number of episodes before \"Still there?\" query"
+msgid "After this many episodes"
 msgstr "Episodios antes de la consulta \"¿Todavía estás ahí?\""
 
 msgctxt "#30609"
-msgid "Duration in seconds for notification to be shown"
+msgid "Countdown length"
 msgstr "Duración en segundos para que se muestre la notificación"
 
 msgctxt "#30611"
-msgid "Customize autoplay duration by episode length"
+msgid "Vary by episode length"
 msgstr "Personalizar duración de la reproducción automática por duración del episodio"
 
 msgctxt "#30613"
@@ -171,6 +191,26 @@ msgstr "Episodios más largos  [COLOR gray]> 40 mins[/COLOR]"
 msgctxt "#30623"
 msgid "Very long episodes  [COLOR gray]> 60 mins[/COLOR]"
 msgstr "Episodios muy largos  [COLOR gray]> 60 mins[/COLOR]"
+
+msgctxt "#30625"
+msgid "Move on during the credits after"
+msgstr ""
+
+msgctxt "#30627"
+msgid "Intros and recaps"
+msgstr ""
+
+msgctxt "#30629"
+msgid "Show a Skip button"
+msgstr ""
+
+msgctxt "#30631"
+msgid "Skip intros automatically"
+msgstr ""
+
+msgctxt "#30633"
+msgid "Skip recaps automatically"
+msgstr ""
 
 msgctxt "#30700"
 msgid "Expert"
@@ -211,3 +251,7 @@ msgstr "Mostrar ventana emergente StillWatching …"
 msgctxt "#30811"
 msgid "Show a StillWatchingSimple pop-up…"
 msgstr "Mostrar ventana emergente simple StillWatching …"
+
+msgctxt "#30813"
+msgid "Test Skip button"
+msgstr ""

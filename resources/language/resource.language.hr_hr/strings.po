@@ -94,6 +94,22 @@ msgctxt "#30049"
 msgid "Next Episode"
 msgstr "Sljedeća epizoda"
 
+msgctxt "#30050"
+msgid "Next episode in $INFO[Window.Property(credits_remaining)] s"
+msgstr ""
+
+msgctxt "#30051"
+msgid "Back: keep watching"
+msgstr ""
+
+msgctxt "#30052"
+msgid "Skip intro"
+msgstr ""
+
+msgctxt "#30053"
+msgid "Skip recap"
+msgstr ""
+
 msgctxt "#30060"
 msgid "[B]UP NEXT DEMO MODE ENABLED[/B]"
 msgstr "[B]UKLJUČEN 'UP NEXT' DEMONSTRACIJSKI NAČIN RADA[/B]"
@@ -113,12 +129,16 @@ msgid "Features"
 msgstr "Značajke"
 
 msgctxt "#30503"
-msgid "Set the display mode for the notifications"
+msgid "Popup style"
 msgstr "Postavite način prikaza obavijesti"
 
 msgctxt "#30505"
-msgid "Show a \"Stop\" button instead of a \"Close\" button"
+msgid "Show Stop instead of Close"
 msgstr "Prikaži \"Zaustavi\" gumb umjesto \"Zatvori\" gumba"
+
+msgctxt "#30507"
+msgid "Use OK/Select for playback controls"
+msgstr ""
 
 msgctxt "#30600"
 msgid "Behaviour"
@@ -129,7 +149,7 @@ msgid "Features"
 msgstr "Značajke"
 
 msgctxt "#30603"
-msgid "Default action when nothing selected"
+msgid "When the countdown ends"
 msgstr "Zadana akcija kada ništa nije odabrano"
 
 msgctxt "#30605"
@@ -137,15 +157,15 @@ msgid "Include already watched episodes"
 msgstr "Uključi već odgledane epizode"
 
 msgctxt "#30607"
-msgid "Number of episodes before \"Still there?\" query"
+msgid "After this many episodes"
 msgstr "Broj epizoda prije \"Jeste li još tu?\" upita"
 
 msgctxt "#30609"
-msgid "Duration in seconds for notification to be shown"
+msgid "Countdown length"
 msgstr "Trajanje u sekundama za prikaz obavijesti"
 
 msgctxt "#30611"
-msgid "Customize autoplay duration by episode length"
+msgid "Vary by episode length"
 msgstr "Prilagodi trajanje automatske reprodukcije duljini epizode"
 
 msgctxt "#30613"
@@ -171,6 +191,26 @@ msgstr "Duge epizode  [COLOR gray]> 40 min[/COLOR]"
 msgctxt "#30623"
 msgid "Very long episodes  [COLOR gray]> 60 mins[/COLOR]"
 msgstr "Vrlo duge epizode  [COLOR gray]> 60 min[/COLOR]"
+
+msgctxt "#30625"
+msgid "Move on during the credits after"
+msgstr ""
+
+msgctxt "#30627"
+msgid "Intros and recaps"
+msgstr ""
+
+msgctxt "#30629"
+msgid "Show a Skip button"
+msgstr ""
+
+msgctxt "#30631"
+msgid "Skip intros automatically"
+msgstr ""
+
+msgctxt "#30633"
+msgid "Skip recaps automatically"
+msgstr ""
 
 msgctxt "#30700"
 msgid "Expert"
@@ -211,3 +251,7 @@ msgstr "Prikaži StillWatching skočni prozor…"
 msgctxt "#30811"
 msgid "Show a StillWatchingSimple pop-up…"
 msgstr "Prikaži StillWatchingSimple skočni prozor…"
+
+msgctxt "#30813"
+msgid "Test Skip button"
+msgstr ""
